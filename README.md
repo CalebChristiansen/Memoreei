@@ -266,40 +266,19 @@ can [manage it from anywhere](#from-anywhere); `MEMOREEI_PASSWORD_OFFER=0` hides
 
 #### Your own tunnel
 
-Memoreei Cloud uses nothing but standards, so you can bring your own address instead.
-Turn on the public listener and point any tunnel or proxy at it: Cloudflare Tunnel,
-Tailscale Funnel, ngrok, or Caddy on a machine with a public address.
+Memoreei Cloud uses nothing but standards, so you can bring your own address instead:
+turn on the public listener and point a tunnel or proxy at it (Cloudflare Tunnel,
+Tailscale Funnel, ngrok, Caddy), or forward a port and let memoreei serve TLS itself.
 
 ```bash
-MEMOREEI_PUBLIC_PORT=3680                                  # on 127.0.0.1 unless MEMOREEI_PUBLIC_HOST says otherwise
+MEMOREEI_PUBLIC_PORT=3680                                  # the public listener
 MEMOREEI_PUBLIC_MCP_URL=https://memories.example.com/mcp   # the https address clients use
-MEMOREEI_TRUSTED_PROXY=127.0.0.1                           # optional: read the caller's address from X-Forwarded-For
 ```
 
-With `MEMOREEI_PUBLIC_MCP_URL` set, memoreei signs chatbots in at that address
-(`https://memories.example.com/authorize` and the rest, announced in its RFC 8414
-metadata): dynamic and metadata-document client registration, PKCE, and device codes
-for agents, as Claude, ChatGPT and agent harnesses expect, approved as above. Without
-it, the public listener takes `mem_` keys only. To serve TLS from memoreei itself, add
-`MEMOREEI_PUBLIC_TLS_CERT` and `MEMOREEI_PUBLIC_TLS_KEY`. The public listener has one
-identity at a time, so it's this or Memoreei Cloud.
-
-**Or forward a port.** With no tunnel at all, forward port 443 on your router to this
-computer's 3680 and let memoreei serve TLS itself, with a certificate for a hostname that
-points at your home address. It has to be 443 on the outside: Claude.ai won't connect to
-an address with any other port in it.
-
-```bash
-MEMOREEI_PUBLIC_HOST=0.0.0.0                               # listen beyond this computer
-MEMOREEI_PUBLIC_PORT=3680                                  # where your router sends external 443
-MEMOREEI_PUBLIC_MCP_URL=https://memories.example.com/mcp   # no port: it's 443
-MEMOREEI_PUBLIC_TLS_CERT=/path/to/fullchain.pem
-MEMOREEI_PUBLIC_TLS_KEY=/path/to/privkey.pem
-```
-
-Only the public listener is reachable this way: `/mcp`, the sign-in and its metadata,
-and the dashboard only if you've [opened it from anywhere](#from-anywhere). memoreei
-reads the certificate when it starts, so restart it after renewing one.
+Chatbots then sign in at that address and are approved [as above](#approving-a-chatbot).
+The public listener has one identity at a time, so it's this or Memoreei Cloud. **The
+full guide, with each kind of tunnel, a reverse proxy, a forwarded port and the
+certificate, is at [docs.memoreei.com/self-host](https://docs.memoreei.com/self-host).**
 
 ---
 
