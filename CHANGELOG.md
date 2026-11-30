@@ -7,6 +7,13 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-29
+
+Use memoreei from Claude.ai, ChatGPT and agents, through Memoreei Cloud or your own
+address; an encrypted database; another memoreei as a source; what the chat apps delete,
+kept and marked; and the dashboard by SSO. Tried as rc2 to rc5, and rc5 ran on a real
+Mac with about 160,000 messages. Since rc5, one change:
+
 ### Changed
 - **Memoreei Cloud is the real one.** `memoreei cloud connect` and the dashboard's
   Connections card enroll with `https://auth.memoreei.com` (and so its tunnel and
@@ -601,7 +608,8 @@ published: its release tests failed on a fresh install, against mcp 2.x.)
 - FastEmbed offline embeddings (ONNX)
 - Movie Ring and Contact Dossier example apps
 
-[Unreleased]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.0rc5...HEAD
+[Unreleased]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.0rc5...v0.5.0
 [0.5.0rc5]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.0rc4...v0.5.0rc5
 [0.5.0rc4]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.0rc3...v0.5.0rc4
 [0.5.0rc3]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.0rc2...v0.5.0rc3
