@@ -293,7 +293,7 @@ class Config:
     trusted_proxy: str | None = None
 
     # Memoreei Cloud (memoreei.cloud): where to enroll, and whether to offer it.
-    cloud_url: str = "https://auth.dev.memoreei.com"
+    cloud_url: str = "https://auth.memoreei.com"
     cloud_tunnel_url: str | None = None
     cloud_offer: bool = True
     # Whether the Cloud page suggests a password, for the dashboard from anywhere.
@@ -386,7 +386,7 @@ def get_config() -> Config:
             public_tls_cert=os.environ.get("MEMOREEI_PUBLIC_TLS_CERT") or None,
             public_tls_key=os.environ.get("MEMOREEI_PUBLIC_TLS_KEY") or None,
             trusted_proxy=os.environ.get("MEMOREEI_TRUSTED_PROXY") or None,
-            cloud_url=(os.environ.get("MEMOREEI_CLOUD_URL") or "https://auth.dev.memoreei.com").rstrip("/"),
+            cloud_url=(os.environ.get("MEMOREEI_CLOUD_URL") or "https://auth.memoreei.com").rstrip("/"),
             cloud_tunnel_url=(os.environ.get("MEMOREEI_CLOUD_TUNNEL_URL") or "").rstrip("/") or None,
             cloud_offer=os.environ.get("MEMOREEI_CLOUD_OFFER", "1").lower() not in ("0", "false", "no", "off"),
             password_offer=os.environ.get("MEMOREEI_PASSWORD_OFFER", "1").lower() not in ("0", "false", "no", "off"),

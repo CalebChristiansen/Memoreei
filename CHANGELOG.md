@@ -7,6 +7,13 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- **Memoreei Cloud is the real one.** `memoreei cloud connect` and the dashboard's
+  Connections card enroll with `https://auth.memoreei.com` (and so its tunnel and
+  `account.memoreei.com`), not the development service every release candidate used.
+  `MEMOREEI_CLOUD_URL` still points a memoreei elsewhere. A computer already connected
+  keeps the service it enrolled with until it's disconnected and connected again.
+
 ## [0.5.0rc5] - 2026-11-22
 
 ### Added
