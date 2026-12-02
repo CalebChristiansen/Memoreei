@@ -2,8 +2,10 @@
 
 Status: **proposal, nothing built.** Written 2026-12-02. Google's rules quoted here were
 read from Google's own pages that day; they change, so recheck them before building.
-Claims about Apple Mail's and Thunderbird's files come from community sources and need
-the prototype in step 1 to confirm them.
+Apple Mail's files were checked read-only on macOS 12, against about 37,000 real Gmail
+messages in three accounts. Only counts and structure were read, no content; the
+findings are in [What Apple Mail's files hold](#what-apple-mails-files-hold).
+Thunderbird's claims still come from community sources and need the prototype.
 
 ## What exists today
 
@@ -21,9 +23,9 @@ memoreei already reads Signal Desktop, WhatsApp for Mac and iMessage.
 
 - **On a Mac,** the user adds their Gmail accounts to **Apple Mail**, as many as they
   like. Apple Mail signs in with Apple's own Google client, which Google has already
-  verified. It keeps each message under `~/Library/Mail/V*/` as an `.emlx` file, with
-  an SQLite index (`MailData/Envelope Index`). memoreei reads them. Memoreei.app
-  already has Full Disk Access for iMessage, and `~/Library/Mail` needs the same.
+  verified. It keeps each message under `~/Library/Mail/V*/` (`V9` on macOS 12) as an
+  `.emlx` file, and memoreei reads those files. Memoreei.app already has Full Disk
+  Access for iMessage; `~/Library/Mail` and `~/Library/Accounts` need the same.
 - **On a Linux desktop,** the same with **Thunderbird**, which uses Mozilla's verified
   Google client. It keeps mail as mbox files (or maildir) in its profile, under
   `ImapMail/imap.gmail.com/`.
@@ -94,23 +96,54 @@ same IMAP reader.
 
 | | Apple Mail (Mac) | Thunderbird (Linux desktop) | IMAP + App Password (anywhere) |
 |---|---|---|---|
-| Where | `~/Library/Mail/V*/<account>/…/*.emlx`, `.partial.emlx` when attachments are split off (their text body stays in the file) | `profiles.ini` → profile → `ImapMail/<server>/`, mbox per folder (`[Gmail].sbd/All Mail`), or maildir. Flatpak and Snap profiles live elsewhere (`~/.var/app/org.mozilla.Thunderbird/`, `~/snap/thunderbird/`). | `imap.gmail.com`, `[Gmail]/All Mail`, read-only (`EXAMINE`) |
-| New mail | The Envelope Index's row ids as a cursor, like iMessage's `chat.db` | Byte offset per mbox file (mbox only grows until compacted; a compaction triggers a rescan), or new files in maildir | `UID > last`, with `UIDVALIDITY` |
-| Deleted mail | Gone from the index → marked in memoreei (`marks.py`) | Gone after a rescan → marked | Gone from All Mail's UID list → marked |
-| Gmail labels | The mailboxes a message appears in | The folders it appears in | `X-GM-LABELS` |
-| Opened how | Read-only, never written. The index is copied the way the WhatsApp and Signal readers do theirs. | Read-only | Read-only |
+| Where | `~/Library/Mail/V*/<account uuid>/[Gmail].mbox/All Mail.mbox/…/*.emlx`, `.partial.emlx` when attachments are split off (their text body stays in the file) | `profiles.ini` → profile → `ImapMail/<server>/`, mbox per folder (`[Gmail].sbd/All Mail`), or maildir. Flatpak and Snap profiles live elsewhere (`~/.var/app/org.mozilla.Thunderbird/`, `~/snap/thunderbird/`). | `imap.gmail.com`, `[Gmail]/All Mail`, read-only (`EXAMINE`) |
+| New mail | A directory scan against the files already read (a scan of about 40k files takes well under a second). The Envelope Index can't be relied on, because Mail rebuilds it. | Byte offset per mbox file (mbox only grows until compacted; a compaction triggers a rescan), or new files in maildir | `UID > last`, with `UIDVALIDITY` |
+| Deleted mail | The file is gone → marked in memoreei (`marks.py`) | Gone after a rescan → marked | Gone from All Mail's UID list → marked |
+| Gmail labels | `gmail-label-ids` in each file's trailing plist, when present | The folders it appears in | `X-GM-LABELS` |
+| Opened how | Read-only, never written | Read-only | Read-only |
 
 All three hand the same parsed message to one shared ingest. That way threads,
 duplicates and labels come out the same whichever way the mail arrived.
 
-- **One message, stored once.** Gmail shows a message in every label's folder, so a
-  mail app may store it several times. memoreei keeps one copy per account, keyed by
-  `Message-ID` (or a hash of the headers when there is none), and records the labels it
-  was seen under.
-- **Threads by headers, not by Gmail.** A thread is the root of `References` /
-  `In-Reply-To`, the standard way mail clients thread. Local files don't carry Gmail's
-  thread id, and other providers have none. IMAP uses the same rule, so an account
-  moved from IMAP to Apple Mail keeps its threads.
+- **One message, stored once.** memoreei keeps one copy per account, keyed by
+  `Message-ID` (or a hash of the headers when there is none). Apple Mail already stores
+  Gmail mail once, in All Mail. Thunderbird may store a message in each label's folder;
+  the prototype checks.
+- **Threads: each reader uses what its app already knows.**
+  - Apple Mail: its own `conversation-id`, on every message.
+  - IMAP: Gmail's `X-GM-THRID`.
+  - Thunderbird: the root of `References` / `In-Reply-To`, as Thunderbird itself does.
+
+  Headers alone thread poorly: only 5–8% of the messages checked carry them. Moving an
+  account from one reader to another re-keys its threads.
+
+## What Apple Mail's files hold
+
+Checked on macOS 12, 2026-12-02. About 37,000 messages in three Gmail accounts, with 600
+sampled from each account for bodies and headers. The check read counts and structure
+only.
+
+- **Gmail mail is stored once.** Each Gmail account's folder has
+  `[Gmail]/All Mail`, plus small Drafts, Spam and Trash folders. There is no separate
+  copy per label. Under 1% of `Message-ID`s appear twice.
+- **The text is there.** About 97% of sampled messages had a non-empty text or HTML
+  body. The rest are likely image-only or calendar mail.
+  - A third to two-thirds of messages are `.partial.emlx`: their attachments are stored
+    beside them, and the body text stays in the file.
+- **The trailing plist carries:**
+  - `remote-id` (the IMAP UID);
+  - `conversation-id` (Mail's thread);
+  - `date-received` and `flags`;
+  - `gmail-label-ids`, on 10–30% of messages. These are ids, not names; mapping them to
+    names is still open.
+- **Every message has a `Message-ID`.** Only 5–8% have `References` or `In-Reply-To`.
+- **Bulk mail is the majority.** 52–60% of messages carry `List-Unsubscribe`.
+- **Finding each account's address.** The account folder's UUID is an account id in
+  `~/Library/Accounts/Accounts4.sqlite`. That row (type IMAP) has a parent Google account
+  whose username is the Gmail address. It matched for all three accounts.
+- **The Envelope Index can be missing.** While Mail was syncing a newly signed-in
+  account, `MailData/Envelope Index` didn't exist, only `Envelope Index..tmp.*` files
+  being rebuilt. The reader uses the `.emlx` files and never the index.
 
 ## Several accounts in memoreei's model
 
@@ -120,9 +153,9 @@ duplicates and labels come out the same whichever way the mail arrived.
   `last_synced_at` and `last_error`. It replaces `email_checkpoint`. The vault holds
   App Passwords only, one entry per account (`MAIL_PASSWORD:<id>`); the mail-app kinds
   have no secret at all.
-- **Sources.** One per thread, `email:<address>:<thread key>`, where the key is a short
-  hash of the thread's root `Message-ID`. `get_context` returns the thread without
-  changes. `source_id` is the `Message-ID`.
+- **Sources.** One per thread, `email:<address>:<thread key>`, where the key is the
+  reader's thread id (see above). `get_context` returns the thread without changes.
+  `source_id` is the `Message-ID`.
 - **Keeping accounts apart.**
   - A result says "Email · Work (you@gmail.com)".
   - The `source` filter takes `email` for all mail, `email:<address>` for one account,
@@ -159,8 +192,8 @@ duplicates and labels come out the same whichever way the mail arrived.
 - **Quoted replies are stripped** (`On … wrote:` and `>` blocks); otherwise every reply
   repeats the whole thread. The 4,000-character cap stays.
 - **Bulk mail.** Local files don't carry Gmail's Promotions or Social categories. The
-  nearest signal is a `List-Unsubscribe` or `Precedence: bulk` header: see open
-  decision C.
+  nearest signal is a `List-Unsubscribe` or `Precedence: bulk` header. That's on more
+  than half of real mail, so open decision C roughly halves the index or doesn't.
 - **Size.** About 5–10 KB a message on disk (text, FTS, a 1.5 KB vector), plus 1.5 KB of
   RAM in the vector index (backlog #33).
   - A 100k-message mailbox adds roughly 0.5–1 GB to `memoreei.db` and about 150 MB of
@@ -197,20 +230,19 @@ duplicates and labels come out the same whichever way the mail arrived.
 ## Rough build plan
 
 1. **Prototype (throwaway, on this branch).**
-   - **Needs:**
-     - a Mac with Apple Mail and a test Gmail account Caleb picks;
-     - a Linux desktop with Thunderbird and the same account.
-   - **Checks:**
-     - that `.emlx` / `.partial.emlx` hold the full text body;
-     - how Gmail's labels and All Mail appear in each app's files;
-     - how each app records an account's address;
+   - **The Mac half is done.** See
+     [What Apple Mail's files hold](#what-apple-mails-files-hold).
+   - **Left:** a Linux desktop with Thunderbird and a Gmail account Caleb picks. It
+     checks:
      - whether Thunderbird keeps All Mail offline by default;
-     - the Envelope Index as a cursor.
-2. **Shared ingest.** Message parsing, threading by headers, quoted-text stripping, one
-   copy per `Message-ID`, labels, attachment names, deletion marks. Tests use made-up
-   mail only.
-3. **Readers.** Apple Mail (`.emlx` + Envelope Index), Thunderbird (mbox and maildir,
-   all three profile locations), IMAP (All Mail, App Password, resumable backfill).
+     - whether it stores a message once or once per label;
+     - how it records an account's address.
+   - **Also left:** mapping `gmail-label-ids` to label names on the Mac.
+2. **Shared ingest.** Message parsing, quoted-text stripping, one copy per `Message-ID`,
+   labels, attachment names, deletion marks. Tests use made-up mail only.
+3. **Readers.** Apple Mail (`.emlx` and their plists, account addresses from
+   `Accounts4.sqlite`), Thunderbird (mbox and maildir, all three profile locations),
+   IMAP (All Mail, App Password, resumable backfill). Each supplies its own thread id.
 4. **Storage.** `mail_accounts`, the vault entries, migration of `GMAIL_*` and of the old
    `email:` rows.
 5. **Dashboard and app.** An Email tile listing the accounts found (tick, name, remove),
@@ -220,5 +252,5 @@ duplicates and labels come out the same whichever way the mail arrived.
    `list_sources`, account addresses as "me".
 7. **Docs.** README, `docs/connectors.md`, CHANGELOG. Release as a minor version.
 
-Steps 2–7 are roughly one to two weeks of focused work. The prototype is a day or two
-once there is a test account on a Mac and on a Linux desktop.
+Steps 2–7 are roughly one to two weeks of focused work. The rest of the prototype is
+about a day once Thunderbird is set up on a Linux desktop.
