@@ -25,6 +25,7 @@ final class OnboardingWindow: NSWindowController, NSWindowDelegate {
     private let waitingDots = TypingDots()
     private let openButton = NSButton(title: "", target: nil, action: nil)
     private let continueButton = NSButton(title: "Continue", target: nil, action: nil)
+    private let laterButton = NSButton(title: "Not Now", target: nil, action: nil)
     private let onDone: (_ granted: Bool) -> Void
 
     init(onDone: @escaping (_ granted: Bool) -> Void) {
@@ -86,8 +87,10 @@ final class OnboardingWindow: NSWindowController, NSWindowDelegate {
         openButton.bezelStyle = .rounded
         openButton.bezelColor = Brand.teal
         openButton.keyEquivalent = "\r"
-        let later = NSButton(title: "Not Now", target: self, action: #selector(notNow))
-        later.bezelStyle = .rounded
+        laterButton.target = self
+        laterButton.action = #selector(notNow)
+        laterButton.bezelStyle = .rounded
+        let later = laterButton
         continueButton.target = self
         continueButton.action = #selector(finish)
         continueButton.bezelStyle = .rounded
@@ -173,16 +176,30 @@ final class OnboardingWindow: NSWindowController, NSWindowDelegate {
     private func poll() {
         guard DiskAccess.check() == .granted else { return }
         timer?.invalidate()
+        // macOS is about to quit this app ("Quit & Reopen"), most likely: the reopened
+        // copy finishes setup if this one doesn't get the chance.
+        UserDefaults.standard.set(true, forKey: AppDelegate.accessJustGranted)
+        Log.app("Full Disk Access granted")
         waitingDots.isHidden = true
-        statusLabel.stringValue = "Memoreei can read your Messages."
         statusLabel.textColor = Brand.teal
         statusLabel.font = .systemFont(ofSize: 13, weight: .semibold)
         openButton.isHidden = true
         openButton.keyEquivalent = ""
+        laterButton.isHidden = true
         continueButton.isHidden = false
         continueButton.keyEquivalent = "\r"
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
+        // Switching it on in System Settings makes macOS offer, over there, to quit and
+        // reopen Memoreei. That's the next thing to answer, so stay behind it and say so;
+        // Continue is for whoever chose Later, or wasn't asked.
+        let settingsInFront = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            .map { $0.hasPrefix("com.apple.systempreferences") || $0 == "com.apple.Settings" } ?? false
+        if settingsInFront {
+            statusLabel.stringValue = "Access is on. Now click Quit & Reopen when macOS asks."
+        } else {
+            statusLabel.stringValue = "Memoreei can read your Messages."
+            NSApp.activate(ignoringOtherApps: true)
+            window?.makeKeyAndOrderFront(nil)
+        }
     }
 
     /// A system prompt over this window, once answered, makes macOS bring back whatever app

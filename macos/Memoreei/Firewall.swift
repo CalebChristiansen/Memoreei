@@ -41,18 +41,9 @@ enum Firewall {
         UserDefaults.standard.string(forKey: introducedKey) != server && willAsk
     }
 
-    /// Say what macOS is about to ask and what to answer, before it does.
-    static func introduce() {
+    /// The user has been told, for this server.
+    static func markIntroduced() {
         UserDefaults.standard.set(server, forKey: introducedKey)
-        Log.app("telling the user the firewall will ask")
-        NSApp.activate(ignoringOtherApps: true)
-        let a = NSAlert()
-        a.messageText = "macOS will ask about incoming connections"
-        a.informativeText = "Next, it asks whether \u{201C}Memoreei Server\u{201D} may accept incoming " +
-            "network connections. Click Allow so your other devices and agents can reach Memoreei. " +
-            "This Mac and Memoreei Cloud work either way."
-        a.addButton(withTitle: "Continue")
-        a.runModal()
     }
 
     private static func query(_ args: String...) -> String? {
@@ -66,5 +57,153 @@ enum Firewall {
         let text = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)
         p.waitUntilExit()
         return p.terminationStatus == 0 ? text : nil
+    }
+}
+
+/// What macOS is about to ask and what to answer, before it does; then, once the user has
+/// read it, the same window waits with them for macOS's question and closes when it's
+/// answered. Not modal: the server goes on serving this Mac meanwhile.
+final class FirewallWindow: NSWindowController, NSWindowDelegate {
+    private let onContinue: () -> Void
+    private let onDone: () -> Void
+    private var continued = false
+    private var sawPrompt = false
+    private var finished = false
+    private var observers: [NSObjectProtocol] = []
+    private var giveUp: Timer?
+    private let statusLabel = NSTextField(labelWithString: "")
+    private let waitingDots = TypingDots()
+    private let continueButton = NSButton(title: "Continue", target: nil, action: nil)
+    /// Whose window macOS's "accept incoming connections?" is.
+    private static let prompter = "com.apple.UserNotificationCenter"
+
+    /// onContinue: let the server listen where it's configured to. onDone: the window has gone.
+    init(onContinue: @escaping () -> Void, onDone: @escaping () -> Void) {
+        self.onContinue = onContinue
+        self.onDone = onDone
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 520, height: 210),
+            styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.title = "Memoreei"
+        window.backgroundColor = Brand.surface
+        super.init(window: window)
+        window.delegate = self
+        window.isReleasedWhenClosed = false
+        build()
+        window.center()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func build() {
+        let title = NSTextField(labelWithString: "One more question from macOS")
+        title.font = .systemFont(ofSize: 20, weight: .bold)
+        let body = NSTextField(wrappingLabelWithString:
+            "Next, macOS asks whether \u{201C}Memoreei Server\u{201D} may accept incoming network " +
+            "connections. Click Allow so your other devices and agents can reach Memoreei. " +
+            "This Mac and Memoreei Cloud work either way.")
+        body.font = .systemFont(ofSize: 14)
+
+        continueButton.target = self
+        continueButton.action = #selector(continueClicked)
+        continueButton.bezelStyle = .rounded
+        continueButton.bezelColor = Brand.teal
+        continueButton.keyEquivalent = "\r"
+        statusLabel.font = .systemFont(ofSize: 13)
+        statusLabel.textColor = .secondaryLabelColor
+        waitingDots.isHidden = true
+        let footer = NSStackView(views: [waitingDots, statusLabel, NSView(), continueButton])
+        footer.spacing = 8
+
+        let stack = NSStackView(views: [title, body, footer])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 14
+        stack.edgeInsets = NSEdgeInsets(top: 16, left: 28, bottom: 20, right: 28)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let content = window!.contentView!
+        content.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: content.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            body.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -56),
+            footer.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -56),
+        ])
+    }
+
+    func show() {
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func continueClicked() { proceed() }
+
+    /// Told, so the server may listen beyond this Mac now, and macOS ask about it.
+    private func proceed() {
+        guard !continued else { return }
+        continued = true
+        Firewall.markIntroduced()
+        Log.app("told the user the firewall will ask; waiting for it")
+        continueButton.isHidden = true
+        continueButton.keyEquivalent = ""
+        waitingDots.isHidden = false
+        statusLabel.stringValue = "Waiting for macOS to ask\u{2026}"
+        watch()
+        onContinue()
+    }
+
+    /// macOS's question is UserNotificationCenter's: it comes to the front to ask, and
+    /// steps aside once answered.
+    private func watch() {
+        let center = NSWorkspace.shared.notificationCenter
+        let isPrompter: (Notification) -> Bool = { note in
+            (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?
+                .bundleIdentifier == FirewallWindow.prompter
+        }
+        observers.append(center.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let self = self, isPrompter(note) else { return }
+            self.sawPrompt = true
+            self.giveUp?.invalidate()
+            self.statusLabel.stringValue = "Waiting for your answer\u{2026}"
+        })
+        for name in [NSWorkspace.didDeactivateApplicationNotification,
+                     NSWorkspace.didTerminateApplicationNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                guard let self = self, self.sawPrompt, isPrompter(note) else { return }
+                Log.app("macOS's firewall question was answered")
+                self.finish()
+            })
+        }
+    }
+
+    /// The server is listening where it's configured to. macOS asks as it starts to, so if
+    /// it hasn't within a while it already had an answer, and there's nothing to wait for.
+    func serverListening() {
+        guard continued, !sawPrompt, giveUp == nil else { return }
+        giveUp = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in
+            Log.app("macOS's firewall didn't ask")
+            self?.finish()
+        }
+    }
+
+    private func finish() {
+        guard !finished else { return }
+        finished = true
+        giveUp?.invalidate()
+        observers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
+        observers = []
+        window?.delegate = nil
+        window?.close()
+        onDone()
+    }
+
+    /// Closed by hand: as good as Continue, and nothing left to wait for.
+    func windowWillClose(_ notification: Notification) {
+        proceed()
+        finish()
     }
 }

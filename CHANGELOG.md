@@ -12,13 +12,20 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   password offer's **Skip**) were amber on amber and their captions grey on amber; both
   now take the bubble's dark ink, in either theme.
 - **Memoreei.app asks one thing at a time on its first start.** After an install or an
+- **Memoreei.app's first start asks one thing at a time.** After an install or an
   upgrade, its Full Disk Access window and macOS's firewall prompt ("accept incoming
-  connections?") arrived together. Until that window is done with, by the grant or
-  **Not Now**, the server now listens on this Mac only, which the firewall doesn't ask
-  about. Then, once per new server build, Memoreei says that macOS is about to ask and
-  why to click **Allow**, restarts the server on `MEMOREEI_HOST` (every address, by
-  default), and the firewall asks. The dashboard and Memoreei Cloud work throughout; other machines
-  reach the server once setup is over.
+  connections?") arrived together. Now the server listens on this Mac only, which the
+  firewall doesn't ask about, until the Full Disk Access window is done with (by the
+  grant or **Not Now**). Then, once per new server build, a Memoreei window says that
+  macOS is about to ask and why to click **Allow**; on **Continue** the server restarts
+  on `MEMOREEI_HOST` (every address, by default), and the window waits until macOS's
+  question is answered. The dashboard opens after that. Memoreei Cloud works throughout;
+  other machines reach the server once setup is over.
+- **Granting Full Disk Access no longer talks over macOS.** Switching Memoreei on makes
+  System Settings offer to **Quit & Reopen** it; the setup window used to jump in front
+  of that with "Continue". It now stays behind and says to click **Quit & Reopen**, and
+  the reopened Memoreei finishes setup (the firewall, Start at Login, the dashboard)
+  instead of skipping it. **Continue** is still there for **Later**.
 
 ## [0.5.0] - 2026-11-29
 

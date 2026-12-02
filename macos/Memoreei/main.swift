@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let updates = Updates()
     private var statusItem: NSStatusItem!
     private var onboarding: OnboardingWindow?
+    private var firewallWindow: FirewallWindow?
     private var openWhenReady = false
 
     private let statusLine = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
@@ -50,17 +51,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // build is a new identity to both, so this is every first start after an update.
         let needsAccess = DiskAccess.check() == .missing
         let needsIntroducing = !needsAccess && Firewall.needsIntroducing
+        // Granted, then quit by macOS's "Quit & Reopen" before setup could finish: this
+        // copy, reopened, finishes it.
+        let justGranted = !needsAccess && UserDefaults.standard.bool(forKey: Self.accessJustGranted)
+        UserDefaults.standard.removeObject(forKey: Self.accessJustGranted)
         server.loopbackOnly = needsAccess || needsIntroducing
         server.start()
         updates.start()
         if needsAccess {
             openWhenReady = false
             showOnboarding()
+        } else if justGranted {
+            Log.app("reopened after the Full Disk Access grant; finishing setup")
+            DispatchQueue.main.async { [weak self] in self?.afterAccess(granted: true) }
         } else if needsIntroducing {
-            DispatchQueue.main.async { [weak self] in
-                Firewall.introduce()
-                self?.server.listenAsConfigured()
-            }
+            DispatchQueue.main.async { [weak self] in self?.finishSetup() }
         }
     }
 
@@ -172,11 +177,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshMenu()
         switch server.state {
         case .running:
-            // Not while it's on loopback for setup: it's about to restart.
-            if openWhenReady && onboarding == nil && !server.loopbackOnly {
-                openWhenReady = false
-                openDashboard()
-            }
+            if !server.loopbackOnly { firewallWindow?.serverListening() }
+            openIfWaiting()
         case .portInUse(let holder):
             alert("Port \(server.port) is taken",
                   "\(holder.prefix(1).uppercased() + holder.dropFirst()) is using it. " +
@@ -207,7 +209,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// The dashboard, if it was asked for, once setup is out of the way and the server is
+    /// on its final address (not on loopback for setup: it's about to restart).
+    private func openIfWaiting() {
+        guard openWhenReady, onboarding == nil, firewallWindow == nil, !server.loopbackOnly,
+              server.state == .running else { return }
+        openWhenReady = false
+        openDashboard()
+    }
+
     @objc private func otherCopyAskedToShow() {
+        if let window = firewallWindow { window.show(); return }
         if DiskAccess.check() == .missing { showOnboarding() } else { openDashboard() }
     }
 
@@ -216,15 +228,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let window = OnboardingWindow { [weak self] granted in
             guard let self = self else { return }
             self.onboarding = nil
+            UserDefaults.standard.removeObject(forKey: Self.accessJustGranted)
             self.refreshMenu()
-            // Granted or skipped, the server may now listen beyond this Mac, and macOS ask
-            // about it once told it will. Not before a hand-over: launchd's copy starts its
-            // own server.
-            if Firewall.needsIntroducing { Firewall.introduce() }
-            if !(granted && self.handsOverAfterGrant) { self.server.listenAsConfigured() }
-            if granted { self.finishOnboarding() }
+            self.afterAccess(granted: granted)
         }
         onboarding = window
+        window.show()
+    }
+
+    /// Set by the setup window the moment access lands, cleared once setup carries on: if
+    /// it's still set at the next start, macOS quit this app in between.
+    static let accessJustGranted = "accessJustGranted"
+
+    /// The Full Disk Access step is over, granted or skipped. A grant turns Start at Login
+    /// on by default, which hands over to launchd's copy: that copy starts afresh and does
+    /// the rest (the firewall included). Otherwise the rest happens here.
+    private func afterAccess(granted: Bool) {
+        if granted && handsOverAfterGrant {
+            finishOnboarding()
+            return
+        }
+        finishSetup { [weak self] in if granted { self?.finishOnboarding() } }
+    }
+
+    /// Setup's last step. While the server is held on loopback and the firewall is going
+    /// to ask about it, say so, and wait with the user for the question; then (or straight
+    /// away) the server listens where it's configured to.
+    private func finishSetup(then done: @escaping () -> Void = {}) {
+        if let window = firewallWindow { window.show(); return }
+        guard server.loopbackOnly, Firewall.needsIntroducing else {
+            server.listenAsConfigured()
+            done()
+            openIfWaiting()
+            return
+        }
+        let window = FirewallWindow(
+            onContinue: { [weak self] in self?.server.listenAsConfigured() },
+            onDone: { [weak self] in
+                self?.firewallWindow = nil
+                done()
+                self?.openIfWaiting()
+            })
+        firewallWindow = window
         window.show()
     }
 
@@ -264,7 +309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try LaunchAgent.write()
         } catch {
             alert("Couldn't turn on Start at Login", error.localizedDescription)
-            server.listenAsConfigured()  // no hand-over after all (see showOnboarding)
+            finishSetup()  // no hand-over after all (see afterAccess)
             return
         }
         refreshMenu()
