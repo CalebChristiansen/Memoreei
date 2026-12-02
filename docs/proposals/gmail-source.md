@@ -206,7 +206,7 @@ only.
   - A message is marked `"bulk": true` in its metadata when it has a
     `List-Unsubscribe` or `Precedence: bulk` header, or when Apple Mail calls it
     automated.
-  - That's more than half of real mail. What happens to it is a setting (below).
+  - That's more than half of real mail. Whether it's stored is a setting; how it ranks is the `bulk` search weight (below).
 - **Size.** About 5–10 KB a message on disk (text, FTS, a 1.5 KB vector), plus 1.5 KB of
   RAM in the vector index (backlog #33).
   - A 100k-message mailbox adds roughly 0.5–1 GB to `memoreei.db` and about 150 MB of
@@ -215,98 +215,86 @@ only.
   - The status page should show progress ("12,400 of 58,000"), as backlog #14 and #25
     ask for every big source.
 
-## Settings
+## Settings and search weights
 
-Caleb, 2026-12-02: "lets make this all modifiable through settings. but default to
-ranking email lower slightly".
+What Caleb said, 2026-12-02:
 
-**What memoreei can exclude today.** Only what goes to a paired memoreei
-(`memoreei sources exclude`, and the dashboard's pairing ticks). Search can be
-narrowed to one source by the agent, but nothing hides a source from search, and
-nothing ranks one lower. So the settings below are new. Apart from the email-only
-choices, they're written for every source, not only mail.
+- "lets make this all modifiable through settings. but default to ranking email lower
+  slightly"
+- "the weight should be set per search request for the mcp"
+- "the owner shouldn't modify that, the mcp api is where that gets set."
 
-**One setting for ranking and hiding: search weights.**
+So there are two parts. **What gets stored** is the owner's choice, in settings. **How
+results are ranked** is the agent's choice, in each search request, with defaults built
+into memoreei.
 
-- **The setting.** `MEMOREEI_SEARCH_WEIGHTS` in `config.env`, read live (`live_setting`)
-  so changes need no restart. It's a list of `prefix=weight` pairs:
+### Search weights: per request, in the MCP API
 
-  ```
-  MEMOREEI_SEARCH_WEIGHTS=email=0.9,email:old-job@example.com=0
-  ```
+**What exists today.** memoreei's only exclusion is what goes to a paired memoreei
+(`memoreei sources exclude`). Search can be narrowed to one source, but nothing
+ranks a source lower or leaves one out.
 
-- **Prefixes.** A prefix is a kind (`email`), an account (`email:<address>`) or any
-  whole source, and the longest matching prefix wins. The same scheme works for chats
-  (`whatsapp:<group>=0.8`).
-- **What a weight does.** It multiplies a result's fused score (the RRF score in
-  `search/hybrid.py`).
-  - **1** is normal and the default for everything.
-  - **Email defaults to 0.9: "slightly lower".** With RRF's k=60, an email that is the
-    best match by both keyword and meaning scores about the same as a chat message
-    that ranks about eighth by both. It still comes first when nothing else matches
-    well.
-  - **0 hides.** A hidden source is removed by the search filter before ranking, so it
-    takes no candidate slots. An agent asking for it by name gets an empty result with
-    a note saying it's hidden in settings. The owner's setting outranks the agent.
-- **Scope.** Weights are local to the memoreei they're set on. Pairings keep their
-  own, separate exclusions.
+**Per request, not per session.**
 
-**Per search request.** Caleb, 2026-12-02: "the weight should be set per search request
-for the mcp".
+- **Why not stateful.** MCP tool calls are meant to stand alone. memoreei's HTTP MCP
+  servers already run with `stateless_http=True`, so there's no session to keep a
+  weight in.
+- **The deeper reason.** A weight set in one conversation would silently change what
+  another conversation, or another chatbot, gets back, with nothing in either request
+  to say why.
+- **What an agent does instead.** One that always wants mail ranked higher passes the
+  same argument each time.
 
-- **A new parameter.** `search_memoreei` takes a `weights` argument, with the same keys
-  as the setting:
+**The argument.** `search_memoreei` takes `weights`, on both the local and the network
+server:
 
-  ```python
-  weights: Annotated[dict[str, float] | None, Field(
-      description="Rank kinds of source up or down for this search only: "
-                  "{'email': 0.5} puts mail lower, {'email': 1.5} higher, "
-                  "{'whatsapp:<group>': 0} leaves that chat out. Keys are a kind, an "
-                  "account ('email:<address>') or a source; the most specific wins. "
-                  "Unset keys keep the owner's settings (email is 0.9 unless changed). "
-                  "0 to 2.")] = None
-  ```
+```python
+weights: Annotated[dict[str, float] | None, Field(
+    description="Rank kinds of source up or down for this search only. Keys are a kind "
+                "('email'), an account ('email:<address>') or one source; the most "
+                "specific key wins. 'bulk' weighs newsletters and other bulk mail. "
+                "1 is normal, 0 leaves it out, up to 2. Defaults: email 0.9, "
+                "everything else 1. Example: {'email': 1} ranks mail like chats.")] = None
+```
 
-  It's on both MCP servers, the local one and the network one, since both offer
-  search.
-- **How it combines with the setting.** For the keys a request names, the request's
-  weight replaces the setting's. Every other key keeps the setting. With no `weights`,
-  search behaves exactly as the settings say, so the setting is the default and each
-  request can change it.
-- **Hidden stays hidden.** A source the owner set to 0 can't be brought back by a
-  request: the request's weight for it is ignored. An agent can lower or leave
-  out what the owner allows, never widen it.
-- **The result says what was used.** `weights_applied` lists the weights in force, so
-  an agent can see that email was at 0.9 and ask again with `{'email': 1}` when it
-  wants mail.
+**How weights work:**
 
-**Email-only settings,** per account, in `mail_accounts` (an account row is where the
-dashboard shows them):
+- **Ranking.** A weight multiplies a result's fused score (the RRF score in
+  `search/hybrid.py`). Keys the request leaves out keep memoreei's defaults.
+- **The defaults** are memoreei's code constants, written in the tool's description so
+  the agent can see them. Nothing the owner sets changes them.
+- **Email defaults to 0.9.** With RRF's k=60, an email that is the best match by both
+  keyword and meaning scores about the same as a chat message that ranks about eighth
+  by both. It still comes first when nothing else matches well.
+- **`bulk`** applies to messages marked `"bulk": true`, multiplied with their source's
+  weight. Its default is open decision C.
+- **0 leaves the source out.** It joins the search filter before ranking, so it takes no
+  candidate slots.
+- **The result shows what was used.** `weights_applied` lists the weights in force, so
+  an agent that sees mail at 0.9 can ask again with `{'email': 1}`.
+
+### Settings: what gets stored, per email account
+
+These live in `mail_accounts`, and an account's row in the dashboard is where they're
+shown:
 
 | Setting | Choices | Default |
 |---|---|---|
 | Read this account | on / off | on once ticked |
-| Bulk mail | index like other mail / rank lower / don't index | open decision C |
-| Bulk weight, when "rank lower" | 0–1, multiplied with the email weight | 0.75 suggested |
+| Bulk mail | index / don't index | index |
 | Drafts | index / skip | skip |
 | Labels to skip | a list, from the account's label names | none |
 
 Spam and Trash are never read.
 
-- **Turning bulk from "don't index" to the others** re-reads the mail app's files, so
-  nothing is lost by choosing "don't index" first.
-- **Turning it to "don't index"** deletes stored bulk mail, after a confirm that says
-  how many messages.
+- **Turning bulk back on** re-reads the mail app's files, so nothing is lost by turning
+  it off first.
+- **Turning it off** deletes stored bulk mail, after a confirm that says how many
+  messages.
+- **Ranking isn't here.** Indexed mail is ranked by each request's weights.
 
-**In the dashboard.** The Sources page gets:
-
-- a **Search ranking** control on each kind and each account: Normal, Lower, Much lower
-  or Hidden, that is 1, 0.9, 0.6 or 0, with a number field for anything else;
-- the email settings above on each email account;
-- the same as `memoreei settings search-weights` on the command line.
-
-Everything is in `config.env` or the database, so the Mac and Linux behave the same,
-headless boxes included.
+Everything is in the database, so the Mac and Linux behave the same, headless boxes
+included.
 
 ## Risks
 
@@ -326,10 +314,9 @@ headless boxes included.
 - **A. The direction.** Mail app files on desktops, an App Password over IMAP elsewhere,
   and no Memoreei Google client. Is that it?
 - **B. Linux mail apps.** Thunderbird only at first, or Evolution as well?
-- **C. Bulk mail's default.** "Default to ranking email lower slightly" sets email
-  to 0.9. Was that meant for all email, or for bulk mail? If it was all email, should
-  bulk mail by default be indexed like the rest of email (0.9), ranked lower still
-  (0.9 × 0.75), or not indexed?
+- **C. The `bulk` weight's default.** Email is 0.9. Should bulk mail be the same
+  (`bulk` 1, so 0.9 overall), lower still (`bulk` 0.75, so about 0.68), or left out
+  (`bulk` 0) unless a request asks for it?
 - **D. Removing an account.** Keep its mail (today's behaviour) with a "delete too" box,
   or delete by default?
 - **E. Which accounts.** Only the ones the user ticks (recommended), or every account
@@ -356,12 +343,16 @@ headless boxes included.
 5. **Dashboard and app.** An Email tile listing the accounts found (tick, name, remove),
    "Add with an App Password", progress, and a staleness warning. Full Disk Access
    status on the Mac, as iMessage has. The Memoreei.app button opens it.
-6. **Search.** The account-level `source` filter, account labels in results, roll-up in
-   `list_sources`, account addresses as "me". `MEMOREEI_SEARCH_WEIGHTS` (multiplying in
-   `hybrid.py`, 0 folded into `Filter`), with its dashboard and CLI controls, and the
-   per-request `weights` argument on `search_memoreei`, with `weights_applied` in the
-   result. This piece
-   is useful on its own and could ship first.
+6. **Search.**
+   - the account-level `source` filter;
+   - account labels in results;
+   - roll-up in `list_sources`;
+   - account addresses as "me";
+   - the per-request `weights` argument on `search_memoreei`: multiplying in
+     `hybrid.py`, 0 folded into `Filter`, defaults in code and in the tool's
+     description, and `weights_applied` in the result.
+
+   The weights are useful on their own and could ship first.
 7. **Docs.** README, `docs/connectors.md`, CHANGELOG. Release as a minor version.
 
 Steps 2–7 are roughly one to two weeks of focused work. The rest of the prototype is
