@@ -143,7 +143,18 @@ only.
   whose username is the Gmail address. It matched for all three accounts.
 - **The Envelope Index can be missing.** While Mail was syncing a newly signed-in
   account, `MailData/Envelope Index` didn't exist, only `Envelope Index..tmp.*` files
-  being rebuilt. The reader uses the `.emlx` files and never the index.
+  being rebuilt. The reader takes messages from the `.emlx` files, never from the
+  index.
+- **Once rebuilt, the index helps.** Read from a copy, and only as an extra:
+  - **Progress.** It listed about 61,000 messages while about 37,500 had files: Mail
+    downloads bodies after headers, and one account was still filling in. "Mail has
+    downloaded 37,500 of 61,000" is the honest progress line.
+  - **Label names.** `labels` maps each message to the label mailboxes it's in, and
+    `mailboxes.url` names them.
+  - **Apple's "automated" flag.** `messages.automated_conversation` marks 36% of
+    messages, a second bulk-mail signal beside `List-Unsubscribe`. `List-Id` is on 25%.
+
+  When the index is missing or mid-rebuild, the reader carries on without these.
 
 ## Several accounts in memoreei's model
 
@@ -191,9 +202,11 @@ only.
   - attachment names, types and sizes, not their contents.
 - **Quoted replies are stripped** (`On … wrote:` and `>` blocks); otherwise every reply
   repeats the whole thread. The 4,000-character cap stays.
-- **Bulk mail.** Local files don't carry Gmail's Promotions or Social categories. The
-  nearest signal is a `List-Unsubscribe` or `Precedence: bulk` header. That's on more
-  than half of real mail, so open decision C roughly halves the index or doesn't.
+- **Bulk mail.** Local files don't carry Gmail's Promotions or Social categories.
+  - A message is marked `"bulk": true` in its metadata when it has a
+    `List-Unsubscribe` or `Precedence: bulk` header, or when Apple Mail calls it
+    automated.
+  - That's more than half of real mail. What happens to it is a setting (below).
 - **Size.** About 5–10 KB a message on disk (text, FTS, a 1.5 KB vector), plus 1.5 KB of
   RAM in the vector index (backlog #33).
   - A 100k-message mailbox adds roughly 0.5–1 GB to `memoreei.db` and about 150 MB of
@@ -201,6 +214,70 @@ only.
   - It takes 1–2 hours to embed on the Intel Air, less on Apple silicon.
   - The status page should show progress ("12,400 of 58,000"), as backlog #14 and #25
     ask for every big source.
+
+## Settings
+
+Caleb, 2026-12-02: "lets make this all modifiable through settings. but default to
+ranking email lower slightly".
+
+**What memoreei can exclude today.** Only what goes to a paired memoreei
+(`memoreei sources exclude`, and the dashboard's pairing ticks). Search can be
+narrowed to one source by the agent, but nothing hides a source from search, and
+nothing ranks one lower. So the settings below are new. Apart from the email-only
+choices, they're written for every source, not only mail.
+
+**One setting for ranking and hiding: search weights.**
+
+- **The setting.** `MEMOREEI_SEARCH_WEIGHTS` in `config.env`, read live (`live_setting`)
+  so changes need no restart. It's a list of `prefix=weight` pairs:
+
+  ```
+  MEMOREEI_SEARCH_WEIGHTS=email=0.9,email:old-job@example.com=0
+  ```
+
+- **Prefixes.** A prefix is a kind (`email`), an account (`email:<address>`) or any
+  whole source, and the longest matching prefix wins. The same scheme works for chats
+  (`whatsapp:<group>=0.8`).
+- **What a weight does.** It multiplies a result's fused score (the RRF score in
+  `search/hybrid.py`).
+  - **1** is normal and the default for everything.
+  - **Email defaults to 0.9: "slightly lower".** With RRF's k=60, an email that is the
+    best match by both keyword and meaning scores about the same as a chat message
+    that ranks about eighth by both. It still comes first when nothing else matches
+    well.
+  - **0 hides.** A hidden source is removed by the search filter before ranking, so it
+    takes no candidate slots. An agent asking for it by name gets an empty result with
+    a note saying it's hidden in settings. The owner's setting outranks the agent.
+- **Scope.** Weights are local to the memoreei they're set on. Pairings keep their
+  own, separate exclusions.
+
+**Email-only settings,** per account, in `mail_accounts` (an account row is where the
+dashboard shows them):
+
+| Setting | Choices | Default |
+|---|---|---|
+| Read this account | on / off | on once ticked |
+| Bulk mail | index like other mail / rank lower / don't index | open decision C |
+| Bulk weight, when "rank lower" | 0–1, multiplied with the email weight | 0.75 suggested |
+| Drafts | index / skip | skip |
+| Labels to skip | a list, from the account's label names | none |
+
+Spam and Trash are never read.
+
+- **Turning bulk from "don't index" to the others** re-reads the mail app's files, so
+  nothing is lost by choosing "don't index" first.
+- **Turning it to "don't index"** deletes stored bulk mail, after a confirm that says
+  how many messages.
+
+**In the dashboard.** The Sources page gets:
+
+- a **Search ranking** control on each kind and each account: Normal, Lower, Much lower
+  or Hidden, that is 1, 0.9, 0.6 or 0, with a number field for anything else;
+- the email settings above on each email account;
+- the same as `memoreei settings search-weights` on the command line.
+
+Everything is in `config.env` or the database, so the Mac and Linux behave the same,
+headless boxes included.
 
 ## Risks
 
@@ -220,8 +297,10 @@ only.
 - **A. The direction.** Mail app files on desktops, an App Password over IMAP elsewhere,
   and no Memoreei Google client. Is that it?
 - **B. Linux mail apps.** Thunderbird only at first, or Evolution as well?
-- **C. Bulk mail** (`List-Unsubscribe`). Index it like everything else, rank it lower,
-  or skip it?
+- **C. Bulk mail's default.** "Default to ranking email lower slightly" sets email
+  to 0.9. Was that meant for all email, or for bulk mail? If it was all email, should
+  bulk mail by default be indexed like the rest of email (0.9), ranked lower still
+  (0.9 × 0.75), or not indexed?
 - **D. Removing an account.** Keep its mail (today's behaviour) with a "delete too" box,
   or delete by default?
 - **E. Which accounts.** Only the ones the user ticks (recommended), or every account
@@ -249,7 +328,9 @@ only.
    "Add with an App Password", progress, and a staleness warning. Full Disk Access
    status on the Mac, as iMessage has. The Memoreei.app button opens it.
 6. **Search.** The account-level `source` filter, account labels in results, roll-up in
-   `list_sources`, account addresses as "me".
+   `list_sources`, account addresses as "me". `MEMOREEI_SEARCH_WEIGHTS` (multiplying in
+   `hybrid.py`, 0 folded into `Filter`), with its dashboard and CLI controls. This piece
+   is useful on its own and could ship first.
 7. **Docs.** README, `docs/connectors.md`, CHANGELOG. Release as a minor version.
 
 Steps 2–7 are roughly one to two weeks of focused work. The rest of the prototype is
