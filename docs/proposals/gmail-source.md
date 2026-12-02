@@ -156,6 +156,24 @@ only.
 
   When the index is missing or mid-rebuild, the reader carries on without these.
 
+### The reader, dry-run on the same Mac
+
+Later the same day, the reader built on this branch (`connectors/mail`) ran read-only over
+the same store. It stored nothing and printed counts only.
+
+- **It found the three Gmail accounts by address.** By then Mail had about 52,000
+  message files.
+- **It parsed all but 48.** Those 48 had no subject, body or attachment, and there were
+  no read errors.
+- **Duplicates** were a few dozen.
+- **Bulk** was 52–59% of each account's mail.
+- **Threads:** nearly every message is its own thread (36,600 threads for 39,000
+  messages).
+- **Bodies:** the median after cutting quotes is 1,600–2,500 characters.
+- **Speed:** parsing took about 7½ minutes on the Intel Air, about 7,000 messages a
+  minute. That's far faster than embedding (about 1,000 a minute), so a first sync of
+  this size is an hour or so of embedding.
+
 ## Several accounts in memoreei's model
 
 - **Storage.** A `mail_accounts` table: `id`, `kind` (`apple_mail` / `thunderbird` /
