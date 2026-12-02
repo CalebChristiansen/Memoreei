@@ -251,6 +251,35 @@ choices, they're written for every source, not only mail.
 - **Scope.** Weights are local to the memoreei they're set on. Pairings keep their
   own, separate exclusions.
 
+**Per search request.** Caleb, 2026-12-02: "the weight should be set per search request
+for the mcp".
+
+- **A new parameter.** `search_memoreei` takes a `weights` argument, with the same keys
+  as the setting:
+
+  ```python
+  weights: Annotated[dict[str, float] | None, Field(
+      description="Rank kinds of source up or down for this search only: "
+                  "{'email': 0.5} puts mail lower, {'email': 1.5} higher, "
+                  "{'whatsapp:<group>': 0} leaves that chat out. Keys are a kind, an "
+                  "account ('email:<address>') or a source; the most specific wins. "
+                  "Unset keys keep the owner's settings (email is 0.9 unless changed). "
+                  "0 to 2.")] = None
+  ```
+
+  It's on both MCP servers, the local one and the network one, since both offer
+  search.
+- **How it combines with the setting.** For the keys a request names, the request's
+  weight replaces the setting's. Every other key keeps the setting. With no `weights`,
+  search behaves exactly as the settings say, so the setting is the default and each
+  request can change it.
+- **Hidden stays hidden.** A source the owner set to 0 can't be brought back by a
+  request: the request's weight for it is ignored. An agent can lower or leave
+  out what the owner allows, never widen it.
+- **The result says what was used.** `weights_applied` lists the weights in force, so
+  an agent can see that email was at 0.9 and ask again with `{'email': 1}` when it
+  wants mail.
+
 **Email-only settings,** per account, in `mail_accounts` (an account row is where the
 dashboard shows them):
 
@@ -329,7 +358,9 @@ headless boxes included.
    status on the Mac, as iMessage has. The Memoreei.app button opens it.
 6. **Search.** The account-level `source` filter, account labels in results, roll-up in
    `list_sources`, account addresses as "me". `MEMOREEI_SEARCH_WEIGHTS` (multiplying in
-   `hybrid.py`, 0 folded into `Filter`), with its dashboard and CLI controls. This piece
+   `hybrid.py`, 0 folded into `Filter`), with its dashboard and CLI controls, and the
+   per-request `weights` argument on `search_memoreei`, with `weights_applied` in the
+   result. This piece
    is useful on its own and could ship first.
 7. **Docs.** README, `docs/connectors.md`, CHANGELOG. Release as a minor version.
 
