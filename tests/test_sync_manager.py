@@ -18,6 +18,9 @@ class _FakeTools:
     async def sync_imessage_tool(self, chat_name: str | None = None) -> dict:
         return self._imessage_result
 
+    async def has_mail_accounts(self) -> bool:
+        return False
+
     async def sync_discord_tool(self, channel_id=None):
         return {"synced": 0}
 

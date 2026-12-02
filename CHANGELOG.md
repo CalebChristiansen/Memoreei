@@ -14,10 +14,20 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   specific winning; `bulk` weighs newsletters and other bulk mail. The result's
   `weights_applied` says what was used.
 
+- **Email accounts, read from Apple Mail, several at once.** `memoreei mail` lists the
+  accounts Apple Mail has on this Mac and `memoreei mail add <address>` reads one: the
+  mail Mail has already downloaded, so memoreei never signs in to Google. Each thread is
+  one chat, named by its subject; quoted replies are cut, attachments listed by name,
+  Spam, Trash and Drafts left out. Bulk mail is marked and ranks lower
+  (`--no-bulk` leaves it out); mail Mail no longer has is marked deleted. Needs Full
+  Disk Access, which Memoreei.app has.
+
 ### Changed
 - **Email ranks a little below chats by default** (weight 0.9), and mail marked as bulk
   lower still (0.75 on top). An email that is the best match still comes first when
   nothing else matches as well. `{"email": 1, "bulk": 1}` restores the old order.
+- **Results call email "Email"**, not "Gmail": accounts from any provider share the
+  `email:` kind.
 
 ## [0.5.1] - 2026-12-01
 

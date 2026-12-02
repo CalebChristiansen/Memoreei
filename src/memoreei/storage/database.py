@@ -71,6 +71,35 @@ CREATE TABLE IF NOT EXISTS email_checkpoint (
     updated_at INTEGER NOT NULL
 );
 
+-- Email accounts memoreei reads (connectors/mail), one row each, however the mail
+-- arrives: 'apple_mail' reads Apple Mail's files for the account whose folder is
+-- `location`. What's indexed is per account, and how it ranks is each search's to say.
+-- (No semicolons in these comments: init_db splits SCHEMA on them.)
+CREATE TABLE IF NOT EXISTS mail_accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    address TEXT NOT NULL,
+    label TEXT,
+    location TEXT NOT NULL,
+    index_bulk INTEGER NOT NULL DEFAULT 1,
+    include_drafts INTEGER NOT NULL DEFAULT 0,
+    added_at INTEGER NOT NULL,
+    last_synced_at INTEGER,
+    last_error TEXT,
+    UNIQUE(kind, location)
+);
+
+-- Each mail file already read, and the message it held, so a sync reads only new
+-- files and a message stored twice by its mail app is kept once.
+CREATE TABLE IF NOT EXISTS mail_seen (
+    account_id INTEGER NOT NULL,
+    file TEXT NOT NULL,
+    message_id TEXT NOT NULL,
+    PRIMARY KEY (account_id, file)
+);
+
+CREATE INDEX IF NOT EXISTS idx_mail_seen_message ON mail_seen(account_id, message_id);
+
 CREATE TABLE IF NOT EXISTS imessage_checkpoint (
     chat_id TEXT PRIMARY KEY,
     last_rowid INTEGER NOT NULL,

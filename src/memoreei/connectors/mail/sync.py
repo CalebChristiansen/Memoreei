@@ -1,0 +1,205 @@
+"""Email accounts, into memory: new mail stored, mail the app no longer has marked.
+
+Each account's mail is read by its kind's reader (today only Apple Mail's files) and
+stored one thread per source, ``email:<address>:<thread>``, so get_context returns the
+thread. A message the mail app keeps twice (in two mailboxes) is stored once.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+from ulid import ULID
+
+from memoreei import marks
+from memoreei.connectors.mail import accounts as store
+from memoreei.connectors.mail import apple_mail
+from memoreei.connectors.mail.accounts import SOURCE_PREFIX, Account
+from memoreei.connectors.mail.apple_mail import MailUnavailable
+from memoreei.connectors.mail.message import ParsedMail, parse, thread_subject
+from memoreei.storage.database import Database
+from memoreei.storage.models import MemoryItem
+
+BATCH_SIZE = 100
+
+
+def thread_key(parsed: ParsedMail, info: dict[str, Any]) -> str:
+    """The mail app's own thread id when it has one (Apple Mail's conversation-id),
+    else the root of the message's References."""
+    conversation = info.get("conversation-id")
+    if isinstance(conversation, int) and conversation:
+        return str(conversation)
+    return "r" + hashlib.sha1(parsed.thread_root.encode()).hexdigest()[:16]
+
+
+def to_memory_item(account: Account, parsed: ParsedMail, info: dict[str, Any],
+                   mailbox: str) -> MemoryItem:
+    source = f"{SOURCE_PREFIX}:{account.address}:{thread_key(parsed, info)}"
+    sender = parsed.from_name or parsed.from_addr or "unknown"
+    lines = [f"Subject: {parsed.subject or '(no subject)'}",
+             f"From: {sender}" + (f" <{parsed.from_addr}>" if parsed.from_addr else "")]
+    if parsed.to:
+        lines.append("To: " + ", ".join(parsed.to))
+    if parsed.cc:
+        lines.append("Cc: " + ", ".join(parsed.cc))
+    content = "\n".join(lines) + "\n\n" + parsed.body
+    if parsed.attachments:
+        content += "\n[Attachments: " + ", ".join(a["name"] for a in parsed.attachments) + "]"
+    ts = parsed.ts
+    if ts is None:
+        received = info.get("date-received")
+        ts = int(received) if isinstance(received, (int, float)) else int(time.time())
+    others = [a for a in parsed.addresses if a != account.address]
+    metadata: dict[str, Any] = {
+        "account": account.address,
+        "message_id": parsed.message_id,
+        "subject": parsed.subject,
+        "from": parsed.from_addr,
+        # sender_phone holds a sender's identifier for search's participant filter and for
+        # naming people from contacts: a phone number elsewhere, an address here.
+        "sender_phone": parsed.from_addr,
+        "to": parsed.to,
+        "cc": parsed.cc,
+        "is_from_me": parsed.from_addr == account.address,
+        "is_group": len(others) > 1,
+        "chat_name": thread_subject(parsed.subject),
+        "mailbox": mailbox,
+        "mail_app": account.kind,
+    }
+    if parsed.bulk:
+        metadata["bulk"] = True
+    if parsed.attachments:
+        metadata["attachments"] = parsed.attachments
+    if info.get("remote-id") is not None:
+        metadata["remote_id"] = str(info["remote-id"])
+    return MemoryItem(
+        id=str(ULID()), source=source, source_id=f"{source}:{parsed.message_id}",
+        content=content.strip(), summary=parsed.subject or None, participants=[sender],
+        ts=ts, ingested_at=int(time.time()), metadata=metadata, embedding=None,
+    )
+
+
+def _read_batch(account_dir: Path, files: list[tuple[str, Path]]) -> list[tuple[str, ParsedMail | None, dict, str]]:
+    """Parse a batch of files (in a thread: it's disk and CPU)."""
+    out = []
+    for rel, path in files:
+        try:
+            raw, info = apple_mail.read_emlx(path)
+            parsed = parse(raw)
+        except (OSError, ValueError):
+            parsed, info = None, {}
+        out.append((rel, parsed, info, apple_mail.mailbox_name(str(Path(rel).parent))))
+    return out
+
+
+async def sync_account(db: Database, embedder: Any, account: Account,
+                       home: Path | None = None) -> dict[str, int]:
+    """Read an account's new mail files and settle the ones that went. Raises
+    MailUnavailable when the mail app's files can't be read."""
+    if account.kind != "apple_mail":
+        raise MailUnavailable(f"memoreei can't read {account.kind!r} accounts yet.")
+    store_path = await asyncio.to_thread(apple_mail.store_dir, home)
+    account_dir = store_path / account.location if store_path else None
+    if account_dir is None or not account_dir.is_dir():
+        raise MailUnavailable(f"Apple Mail no longer has {account.address} on this computer. "
+                              "Add it in Mail again, or remove it from memoreei.")
+    current = await asyncio.to_thread(apple_mail.mail_files, account_dir, account.include_drafts)
+    seen = await store.seen_files(db, account.id)
+    held = await store.held_messages(db, account)
+    new = sorted(set(current) - set(seen))
+    counts = {"synced": 0, "skipped_bulk": 0, "duplicates": 0, "marked": 0, "removed": 0}
+    present: set[str] = {seen[f] for f in seen if f in current}
+    known = set(held)
+
+    from tqdm import tqdm
+
+    # No addresses or subjects in the bar: stderr is the app's log.
+    with tqdm(total=len(new), desc="  Mail", unit="msg", file=sys.stderr, disable=None) as progress:
+        for start in range(0, len(new), BATCH_SIZE):
+            chunk = [(rel, current[rel]) for rel in new[start:start + BATCH_SIZE]]
+            read = await asyncio.to_thread(_read_batch, account_dir, chunk)
+            items: list[MemoryItem] = []
+            seen_now: list[tuple[str, str]] = []
+            for rel, parsed, info, mailbox in read:
+                if parsed is None:
+                    seen_now.append((rel, ""))
+                    continue
+                seen_now.append((rel, parsed.message_id))
+                present.add(parsed.message_id)
+                if parsed.message_id in known:
+                    counts["duplicates"] += 1
+                    continue
+                if parsed.bulk and not account.index_bulk:
+                    counts["skipped_bulk"] += 1
+                    continue
+                known.add(parsed.message_id)
+                items.append(to_memory_item(account, parsed, info, mailbox))
+            if items:
+                embeddings = await embedder.embed([i.content for i in items])
+                for item, emb in zip(items, embeddings):
+                    item.embedding = emb
+                await db.bulk_insert(items)
+                counts["synced"] += len(items)
+            # After each batch, so a stop resumes here rather than from the start.
+            await store.mark_seen(db, account.id, seen_now)
+            progress.update(len(chunk))
+
+    vanished = [f for f in seen if f not in current]
+    if vanished:
+        counts.update(await _settle_gone(db, account, [seen[f] for f in vanished], present, held))
+        await store.forget_files(db, account.id, vanished)
+    return counts
+
+
+async def _settle_gone(db: Database, account: Account, vanished_ids: list[str],
+                       present: set[str], held: dict[str, dict[str, Any]]) -> dict[str, int]:
+    """Mark (or, mirroring, delete) messages whose every file the mail app has removed."""
+    gone = sorted({m for m in vanished_ids
+                   if m and m not in present and m in held and not held[m]["gone"]})
+    if not gone:
+        return {}
+    if marks.too_many(len(gone), len(held)):
+        print(f"memoreei: Mail: {len(gone)} of {len(held)} messages are missing at once; "
+              "not marking them (a different or emptied mailbox?)", file=sys.stderr)
+        return {}
+    prefix = f"{SOURCE_PREFIX}:{account.address}"
+    if marks.mirrors(SOURCE_PREFIX):
+        return {"removed": await db.delete_own(prefix, gone)}
+    return {"marked": await db.mark_gone(prefix, gone, how="deleted")}
+
+
+async def sync_mail(db: Database, embedder: Any, home: Path | None = None) -> dict[str, Any]:
+    """Sync every email account. Never raises: an account's error is in its entry."""
+    results: dict[str, Any] = {}
+    total = 0
+    for account in await store.list_accounts(db):
+        try:
+            counts = await sync_account(db, embedder, account, home)
+        except MailUnavailable as exc:
+            await store.update_account(db, account.id, last_error=str(exc))
+            results[account.name] = {"error": str(exc)}
+            continue
+        except Exception as exc:  # one account's trouble mustn't stop the others
+            await store.update_account(db, account.id, last_error=str(exc))
+            results[account.name] = {"error": str(exc)}
+            continue
+        await store.update_account(db, account.id, last_synced_at=int(time.time()), last_error=None)
+        results[account.name] = counts
+        total += counts["synced"]
+    out: dict[str, Any] = {"synced": total, "accounts": results}
+    errors = [f"{name}: {r['error']}" for name, r in results.items() if "error" in r]
+    if errors:
+        out["error"] = "; ".join(errors)
+    return out
+
+
+async def delete_bulk(db: Database, account: Account) -> int:
+    """Delete an account's stored bulk mail: what turning bulk off means for what was kept.
+    Its files are read again if bulk is turned back on (see accounts.forget_seen)."""
+    held = await store.held_messages(db, account)
+    ids = [m for m, h in held.items() if h["bulk"]]
+    return await db.delete_own(f"{SOURCE_PREFIX}:{account.address}", ids) if ids else 0

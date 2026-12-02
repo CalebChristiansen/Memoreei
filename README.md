@@ -410,7 +410,8 @@ and `MEMOREEI_PUBLIC_URL=https://memories.example.com` in `config.env` makes
 | iMessage (macOS) | live, from `chat.db` | unsends; deletions (on any of your devices) | 🧪 Beta |
 | WhatsApp (WhatsApp for Mac, or an iPhone backup) | live, from `ChatStorage.sqlite` | delete for everyone, delete for me, expiry | 🧪 Beta |
 | Signal (Signal Desktop, macOS and Linux) | live, from Signal Desktop's database | delete for everyone, delete for me, expiry | 🧪 Beta |
-| Gmail (IMAP) | live | no | ✅ |
+| Email from Apple Mail (Gmail, iCloud, any account Mail has; several at once) | live, from Mail's files | mail Mail no longer has | 🧪 Beta |
+| Gmail (IMAP, one account) | live | no | ✅ |
 | Discord (bot) | live | no: only a live gateway hears deletions | ✅ |
 | Telegram (bot) | live | no: the Bot API never says | ✅ |
 | Slack (bot) | live | no: only the Events API says | ✅ |
@@ -451,6 +452,19 @@ asks first. Texts, captions, links, group changes and calls are kept. Reactions 
 follow the message they belong to, with both wordings of an edit searchable, and a
 message deleted or expired is kept and marked (above). Photos and files become labels,
 never copies.
+
+**Email** is read from the mail Apple Mail has already downloaded, for as many
+accounts as it has: add them in Mail (Gmail signs in there with Apple's own Google
+sign-in), let Mail download, then `memoreei mail` lists them and
+`memoreei mail add <address>` reads one. memoreei never signs in to Google itself, so
+there's nothing to set up there. Each thread is one chat in results, named by its
+subject; quoted replies are cut, attachments are listed by name but never read, and
+Spam, Trash and Drafts are left out (`memoreei mail set <address> --drafts` keeps
+drafts). Newsletters and other bulk mail are kept but rank lower;
+`memoreei mail set <address> --no-bulk` leaves them out. `memoreei mail remove
+<address>` stops reading an account and keeps its mail, unless `--delete-mail`.
+Reading Mail's files needs Full Disk Access, which Memoreei.app has. Linux (Thunderbird)
+and plain IMAP accounts are next.
 
 **Another memoreei** can send its messages here, so a server (or Memoreei Cloud) can hold
 everything your laptops and desktops read, and answer while they're shut. On this one,
@@ -539,11 +553,13 @@ memoreei status                     # message counts, sources, last sync times
 memoreei config                     # settings, tokens masked
 memoreei sync [source]              # everything, or one of discord, telegram, matrix,
                                     #   slack, email, mastodon, imessage, whatsapp,
-                                    #   signal
+                                    #   signal, mail
 memoreei search "printer issue" --limit 5 --person "Jane" --after 2026-01-01
 memoreei import sms backup.xml      # also discord-package, messenger, instagram,
                                     #   json, csv, contacts
 memoreei import list | forget <id>  # the files `sync` re-reads
+memoreei mail                       # email accounts: those read, and Apple Mail's others
+memoreei mail add <address> | remove <address> [--delete-mail] | set <address> [--label …] [--no-bulk] [--drafts]
 memoreei sources invite             # let another memoreei send its messages here
 memoreei sources add-to <address>   # send this one's messages to another
 memoreei sources list | push | end <id> | exclude <id> <platform> | include <id> <platform>

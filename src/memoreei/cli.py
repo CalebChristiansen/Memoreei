@@ -23,6 +23,7 @@ key_app = typer.Typer(help="Manage API keys for the network server")
 cloud_app = typer.Typer(help="Memoreei Cloud: use this memoreei from Claude.ai, ChatGPT and agents")
 chatbots_app = typer.Typer(help="Chatbots and agents signed in to this memoreei: approve, list, remove")
 sources_app = typer.Typer(help="Other memoreeis as sources: one sends its messages to another")
+mail_app = typer.Typer(help="Email accounts, read from the mail app on this computer (Apple Mail)")
 admin_app = typer.Typer(help="The dashboard's password or SSO, and whether it answers away from this computer")
 sso_app = typer.Typer(help="Sign in to the dashboard by SSO (OpenID Connect), in place of the password and 2FA")
 app.add_typer(import_app, name="import")
@@ -33,6 +34,7 @@ app.add_typer(key_app, name="key")
 app.add_typer(cloud_app, name="cloud")
 app.add_typer(chatbots_app, name="chatbots")
 app.add_typer(sources_app, name="sources")
+app.add_typer(mail_app, name="mail")
 
 
 @app.callback(invoke_without_command=True)
@@ -1089,6 +1091,154 @@ def stay_awake_cmd(
     held = (saved.get("awake") or {}).get("message")
     if held and not switch and time.time() - saved.get("written_at", 0) < 180:
         typer.echo(f"  The server says: {held}")
+
+
+# ── Email accounts (memoreei.connectors.mail) ────────────────────────────────
+
+
+def _mail_found() -> list:
+    from memoreei.connectors.mail.apple_mail import MailUnavailable, found_accounts
+
+    try:
+        return found_accounts()
+    except MailUnavailable as exc:
+        typer.echo(f"  ✗ {exc}", err=True)
+        raise typer.Exit(1) from None
+
+
+def _mail_account(which: str):  # -> Account
+    from memoreei.connectors.mail.accounts import find_account
+
+    async def _run():
+        async with _open_db() as db:
+            return await find_account(db, which)
+
+    account = asyncio.run(_run())
+    if account is None:
+        typer.echo(f"  ✗ No email account {which!r} here. `memoreei mail` lists them.", err=True)
+        raise typer.Exit(1)
+    return account
+
+
+@mail_app.callback(invoke_without_command=True)
+def mail_list(ctx: typer.Context) -> None:
+    """The email accounts memoreei reads, and the ones Apple Mail has that it could."""
+    if ctx.invoked_subcommand is not None:
+        return
+    import sys
+
+    from memoreei.connectors.mail.accounts import list_accounts
+
+    async def _run() -> list:
+        async with _open_db() as db:
+            return await list_accounts(db)
+
+    added = asyncio.run(_run())
+    by_location = {a.location: a for a in added}
+    found = _mail_found() if sys.platform == "darwin" else []
+    if not added and not found:
+        typer.echo("No email accounts. On a Mac, add your accounts to Apple Mail, let it "
+                   "download, then `memoreei mail add <address>`.")
+        return
+    for a in added:
+        state = f"last read {_fmt_time(a.last_synced_at)}" if a.last_synced_at else "not read yet"
+        options = ", ".join(f for f, on in (("bulk mail", a.index_bulk), ("drafts", a.include_drafts)) if on)
+        typer.echo(f"  ✓ {a.name:32} {a.address if a.label else '':28} {state}"
+                   + (f"; includes {options}" if options else ""))
+        if a.last_error:
+            typer.echo(f"      ✗ {a.last_error}")
+    for f in found:
+        if f.location not in by_location:
+            typer.echo(f"  · {f.address:32} {f.provider} in Apple Mail, {f.files} messages so far. "
+                       f"`memoreei mail add {f.address}` to read it.")
+
+
+@mail_app.command(name="add")
+def mail_add(
+    address: str = typer.Argument(..., help="The account's address, as `memoreei mail` lists it"),
+    label: str = typer.Option(None, "--label", help="What to call it, like Work (default: the address)"),
+) -> None:
+    """Read an account Apple Mail has: its mail is stored at the next sync."""
+    from memoreei.connectors.mail.accounts import add_account
+
+    matches = [f for f in _mail_found() if (f.address or "").lower() == address.strip().lower()]
+    if not matches:
+        typer.echo(f"  ✗ Apple Mail has no account {address!r} on this computer. "
+                   "`memoreei mail` lists the ones it has.", err=True)
+        raise typer.Exit(1)
+
+    async def _run():
+        async with _open_db() as db:
+            return [await add_account(db, "apple_mail", f.address, f.location, label) for f in matches]
+
+    added = asyncio.run(_run())
+    typer.echo(f"  ✓ Reading {added[0].name} from Apple Mail. Its mail is stored at the next "
+               "sync (`memoreei sync`, or the server's own round); a big mailbox takes a while.")
+
+
+@mail_app.command(name="remove")
+def mail_remove(
+    account: str = typer.Argument(..., help="Its address or label"),
+    delete_mail: bool = typer.Option(False, "--delete-mail", help="Also delete the mail memoreei kept from it"),
+    yes: bool = typer.Option(False, "--yes", help="Don't ask before deleting mail"),
+) -> None:
+    """Stop reading an account. Its mail stays searchable unless --delete-mail."""
+    from memoreei.connectors.mail.accounts import remove_account
+
+    found = _mail_account(account)
+    if delete_mail and not yes:
+        typer.confirm(f"Delete every message memoreei kept from {found.name}? "
+                      "Paired memoreeis delete their copies too.", abort=True)
+
+    async def _run() -> int:
+        async with _open_db() as db:
+            return await remove_account(db, found, delete_mail=delete_mail)
+
+    deleted = asyncio.run(_run())
+    typer.echo(f"  ✓ No longer reading {found.name}"
+               + (f"; deleted its {deleted} messages." if delete_mail else ". Its mail stays searchable."))
+
+
+@mail_app.command(name="set")
+def mail_set(
+    account: str = typer.Argument(..., help="Its address or label"),
+    label: str = typer.Option(None, "--label", help="A new name for it; '' for the address"),
+    bulk: bool = typer.Option(None, "--bulk/--no-bulk", help="Store newsletters and other bulk mail"),
+    drafts: bool = typer.Option(None, "--drafts/--no-drafts", help="Store drafts"),
+    yes: bool = typer.Option(False, "--yes", help="Don't ask before deleting bulk mail"),
+) -> None:
+    """Change what's stored from an account. How mail ranks is each search's choice."""
+    from memoreei.connectors.mail import delete_bulk
+    from memoreei.connectors.mail.accounts import forget_seen, update_account
+
+    found = _mail_account(account)
+    if bulk is False and found.index_bulk and not yes:
+        typer.confirm(f"Delete the bulk mail already kept from {found.name}?", abort=True)
+
+    async def _run() -> list[str]:
+        said = []
+        async with _open_db() as db:
+            changes: dict = {}
+            if label is not None:
+                changes["label"] = label or None
+                said.append(f"called {label or found.address}")
+            if bulk is not None and bulk != found.index_bulk:
+                changes["index_bulk"] = int(bulk)
+                if bulk:
+                    said.append("bulk mail is stored from the next sync")
+                else:
+                    said.append(f"bulk mail is left out; deleted {await delete_bulk(db, found)} kept before")
+            if drafts is not None and drafts != found.include_drafts:
+                changes["include_drafts"] = int(drafts)
+                said.append("drafts are " + ("stored from the next sync" if drafts else "left out from now on"))
+            if changes:
+                await update_account(db, found.id, **changes)
+            if changes.get("index_bulk") == 1 or changes.get("include_drafts") == 1:
+                await forget_seen(db, found.id)  # read its files again; nothing is stored twice
+        return said
+
+    said = asyncio.run(_run())
+    typer.echo(f"  ✓ {found.name}: " + ("; ".join(said) if said else "nothing changed") + ".")
 
 
 # ── Other memoreeis as sources (memoreei.peers) ──────────────────────────────

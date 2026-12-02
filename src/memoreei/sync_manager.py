@@ -110,6 +110,15 @@ class SyncManager:
                     print(f"[sync_manager] WhatsApp sync error: {result['error']}", file=sys.stderr)
                     raise RuntimeError(result["error"])
                 count = result.get("synced", 0)
+            elif source_name == "mail":
+                result = await tools.sync_mail_tool()
+                if "error" in result:
+                    # Raised, so the dashboard shows the trouble; the other accounts'
+                    # mail was still stored. Counts only in the log, never addresses.
+                    print(f"[sync_manager] Mail: {result.get('synced', 0)} new; an account "
+                          "could not be read", file=sys.stderr)
+                    raise RuntimeError(result["error"])
+                count = result.get("synced", 0)
             elif source_name == "signal":
                 result = await tools.sync_signal_tool()
                 if "error" in result:
@@ -127,12 +136,21 @@ class SyncManager:
             self._last_sync[source_name] = time.monotonic()
             return count
 
+    @staticmethod
+    async def _sources(tools: MemoryTools, cfg: Config) -> list[str]:
+        """Every connector to run: those configured in config.env, and mail when an
+        email account has been added (they live in the database, not config.env)."""
+        sources = list(cfg.configured_connectors())
+        if await tools.has_mail_accounts():
+            sources.append("mail")
+        return sources
+
     async def refresh_all(self, tools: MemoryTools) -> int:
         """Sync all configured sources. Returns total new message count."""
         from memoreei.config import get_config
         cfg = get_config()
         total = 0
-        for source in cfg.configured_connectors():
+        for source in await self._sources(tools, cfg):
             total += await self.sync_source(source, tools)
         self._last_sync["_all"] = time.monotonic()
         return total
@@ -150,7 +168,7 @@ class SyncManager:
             self._everything_lock = asyncio.Lock()
         async with self._everything_lock:
             connectors: dict[str, Any] = {}
-            for source in get_config().configured_connectors():
+            for source in await self._sources(tools, get_config()):
                 try:
                     connectors[source] = await self.sync_source(source, tools)
                 except Exception as e:

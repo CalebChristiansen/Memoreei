@@ -1,6 +1,6 @@
 # Proposal: Gmail as a source, several accounts at once
 
-Status: **direction chosen (decision A), nothing built.** Written 2026-12-02. Google's rules quoted here were
+Status: **direction chosen (decision A). Built on this branch: search weights, and the Apple Mail reader with its CLI.** Written 2026-12-02. Google's rules quoted here were
 read from Google's own pages that day; they change, so recheck them before building.
 Apple Mail's files were checked read-only on macOS 12, against about 37,000 real Gmail
 messages in three accounts. Only counts and structure were read, no content; the

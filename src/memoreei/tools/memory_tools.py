@@ -381,6 +381,17 @@ class MemoryTools:
         await sync_contacts(self.db)  # refresh contacts before syncing messages
         return await sync_imessage(db=self.db, embedder=self.embedder, chat_name=chat_name)
 
+    async def sync_mail_tool(self) -> dict[str, Any]:
+        """Sync every email account added with `memoreei mail add`."""
+        from memoreei.connectors.mail import sync_mail
+
+        return await sync_mail(db=self.db, embedder=self.embedder)
+
+    async def has_mail_accounts(self) -> bool:
+        from memoreei.connectors.mail.accounts import list_accounts
+
+        return bool(await list_accounts(self.db))
+
     async def sync_whatsapp_tool(self) -> dict[str, Any]:
         """Sync WhatsApp from WhatsApp for Mac's database (or WHATSAPP_DB_PATH)."""
         return await sync_whatsapp(db=self.db, embedder=self.embedder)
