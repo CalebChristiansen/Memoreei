@@ -99,11 +99,10 @@ final class FirewallWindow: NSWindowController, NSWindowDelegate {
         let title = NSTextField(labelWithString: "Let your agents reach Memoreei")
         title.font = .systemFont(ofSize: 24, weight: .bold)
 
-        // What macOS's question will look like, and the button to click.
-        let ask = NSTextField(labelWithString: "macOS asks next. Click")
+        // Words, not a picture of macOS's Allow button: a button here begs to be clicked.
+        let ask = NSTextField(labelWithString: "When prompted, allow Memoreei to accept network connections.")
         ask.font = .systemFont(ofSize: 17)
-        let allow = PictureButton(title: "Allow")
-        let row = NSStackView(views: [Picture.network(), ask, allow])
+        let row = NSStackView(views: [Picture.network(), ask])
         row.alignment = .centerY
         row.spacing = 14
         let aside = NSTextField(labelWithString: "Memoreei Cloud works either way.")
@@ -213,16 +212,4 @@ final class FirewallWindow: NSWindowController, NSWindowDelegate {
         proceed()
         finish()
     }
-}
-
-/// A picture of a button: looks like one, does nothing.
-final class PictureButton: NSButton {
-    convenience init(title: String) {
-        self.init(frame: .zero)
-        self.title = title
-        bezelStyle = .rounded
-        controlSize = .large
-        refusesFirstResponder = true
-    }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
