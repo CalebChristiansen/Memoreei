@@ -25,6 +25,12 @@ final class Server {
     private var readyTimer: Timer?
     let port = Settings.port
 
+    /// Listen on this Mac only (127.0.0.1), whatever MEMOREEI_HOST says. Set while setup's
+    /// Full Disk Access window is up: listening beyond this Mac is what makes macOS's
+    /// firewall ask "accept incoming connections?", and two system questions at once is one
+    /// too many. Loopback is all the dashboard and Memoreei Cloud's relay (outbound) need.
+    var loopbackOnly = false
+
     /// The environment every Python child gets: the bundle's packages and model, and
     /// nothing written back into the bundle (it would break the code signature), so
     /// bytecode is cached in ~/Library/Caches instead.
@@ -70,7 +76,7 @@ final class Server {
 
         let p = Process()
         p.executableURL = Paths.serverExecutable
-        p.arguments = ["-m", "memoreei", "serve", "--http"]
+        p.arguments = ["-m", "memoreei", "serve", "--http"] + (loopbackOnly ? ["--host", "127.0.0.1"] : [])
         p.environment = Server.environment()
         p.currentDirectoryURL = Paths.home
         if let log = Log.handle() {
@@ -88,8 +94,19 @@ final class Server {
             return
         }
         process = p
-        Log.app("started server, pid \(p.processIdentifier), port \(port)")
+        Log.app("started server, pid \(p.processIdentifier), port \(port)\(loopbackOnly ? ", this Mac only for now" : "")")
         waitUntilListening()
+    }
+
+    /// Setup is over: from now on listen where MEMOREEI_HOST says, restarting the server
+    /// if it's running on loopback and that's somewhere else. Nothing to do otherwise.
+    func listenAsConfigured() {
+        guard loopbackOnly else { return }
+        loopbackOnly = false
+        let host = Settings.host
+        guard process != nil, !["127.0.0.1", "localhost", "::1"].contains(host) else { return }
+        Log.app("setup is done; restarting the server to listen on \(host)")
+        restart()
     }
 
     /// Stop the server and wait for it (up to a few seconds) before returning.
@@ -113,6 +130,8 @@ final class Server {
     }
 
     private func exited(_ proc: Process) {
+        // A server stop() already waited for: after a restart, its replacement is running.
+        guard proc === process else { return }
         readyTimer?.invalidate()
         process = nil
         if stopping { return }

@@ -71,6 +71,7 @@ enum Settings {
     }
 
     static var port: Int { Int(value("MEMOREEI_PORT") ?? "") ?? 3679 }
+    static var host: String { value("MEMOREEI_HOST") ?? "0.0.0.0" }
 }
 
 enum AppInfo {

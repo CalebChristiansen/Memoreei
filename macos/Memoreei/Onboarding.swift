@@ -76,7 +76,7 @@ final class OnboardingWindow: NSWindowController, NSWindowDelegate {
         let note = Panel(text: {
             let text = NSMutableAttributedString(string: "If macOS offers to ", attributes: small)
             text.append(NSAttributedString(string: "Quit & Reopen", attributes: smallBold))
-            text.append(NSAttributedString(string: ", say yes. If it asks about incoming connections, click ", attributes: small))
+            text.append(NSAttributedString(string: ", say yes. When you\u{2019}re done here, if it asks about incoming connections, click ", attributes: small))
             text.append(NSAttributedString(string: "Allow", attributes: smallBold))
             text.append(NSAttributedString(string: " so your other devices can reach Memoreei.", attributes: small))
             return text
@@ -187,10 +187,11 @@ final class OnboardingWindow: NSWindowController, NSWindowDelegate {
         window?.makeKeyAndOrderFront(nil)
     }
 
-    /// The firewall's "accept incoming connections?" prompt appears as the server starts,
-    /// over this window, and when it's answered macOS brings back whatever app was in
-    /// front before (the browser the DMG came from), burying this window. The prompt is
-    /// UserNotificationCenter's, so come back to the front when that steps aside.
+    /// A system prompt over this window, once answered, makes macOS bring back whatever app
+    /// was in front before (the browser the DMG came from), burying this window. The
+    /// firewall's "accept incoming connections?" waits until this window is done with (the
+    /// server listens on loopback until then), but should one arrive anyway, it's
+    /// UserNotificationCenter's: come back to the front when that steps aside.
     private func watchForSystemPrompts() {
         guard promptObserver == nil else { return }
         promptObserver = NSWorkspace.shared.notificationCenter.addObserver(

@@ -44,9 +44,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         Log.app("Memoreei \(AppInfo.version) starting\(LaunchAgent.launchedByLaunchd ? " (launchd)" : "")")
+        // Setup first, the firewall after: until the Full Disk Access window is done with,
+        // the server listens on this Mac only, so macOS's "accept incoming connections?"
+        // waits its turn instead of arriving on top of it. Every new build is a new
+        // identity to both, so this is every first start after an install or upgrade.
+        let needsAccess = DiskAccess.check() == .missing
+        server.loopbackOnly = needsAccess
         server.start()
         updates.start()
-        if DiskAccess.check() == .missing {
+        if needsAccess {
             openWhenReady = false
             showOnboarding()
         }
@@ -204,18 +210,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self = self else { return }
             self.onboarding = nil
             self.refreshMenu()
+            // Granted or skipped, the server may now listen beyond this Mac (and macOS ask
+            // about it). Not before a hand-over: launchd's copy starts its own server.
+            if !(granted && self.handsOverAfterGrant) { self.server.listenAsConfigured() }
             if granted { self.finishOnboarding() }
         }
         onboarding = window
         window.show()
     }
 
+    private static let startAtLoginDecided = "startAtLoginDecided"
+
+    /// Whether finishOnboarding will turn Start at Login on, and so hand over to launchd.
+    private var handsOverAfterGrant: Bool {
+        !UserDefaults.standard.bool(forKey: Self.startAtLoginDecided)
+            && !LaunchAgent.isInstalled && !LaunchAgent.launchedByLaunchd
+    }
+
     /// After the grant: Start at Login goes on by default (handing over to launchd, whose
     /// copy opens the dashboard), unless the user has already chosen.
     private func finishOnboarding() {
-        let decidedKey = "startAtLoginDecided"
-        if !UserDefaults.standard.bool(forKey: decidedKey) {
-            UserDefaults.standard.set(true, forKey: decidedKey)
+        if !UserDefaults.standard.bool(forKey: Self.startAtLoginDecided) {
+            UserDefaults.standard.set(true, forKey: Self.startAtLoginDecided)
             if !LaunchAgent.isInstalled {
                 enableStartAtLogin(openDashboardAfter: true)
                 return
@@ -225,7 +241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func toggleLogin() {
-        UserDefaults.standard.set(true, forKey: "startAtLoginDecided")
+        UserDefaults.standard.set(true, forKey: Self.startAtLoginDecided)
         if LaunchAgent.isInstalled {
             LaunchAgent.remove()
             refreshMenu()
@@ -239,6 +255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try LaunchAgent.write()
         } catch {
             alert("Couldn't turn on Start at Login", error.localizedDescription)
+            server.listenAsConfigured()  // no hand-over after all (see showOnboarding)
             return
         }
         refreshMenu()

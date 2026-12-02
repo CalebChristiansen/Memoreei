@@ -52,8 +52,10 @@ Ad-hoc until there's a Developer ID. Set `MEMOREEI_SIGN_IDENTITY` to sign with t
 hardened runtime (`entitlements.plist`); notarisation is still to be added. Until
 then every build is a new app to macOS: after each update its Full Disk Access entry is
 still listed but switched off, and the user switches it back on (the app notices and
-reopens its setup window). The firewall's Allow
-survives, because the server binary's bytes don't change unless the Python does.
+reopens its setup window). The firewall asks about *Memoreei Server* again too, since
+its bundle is re-signed with the new version in it. The app keeps the two apart: the
+server listens on loopback only, which the firewall doesn't ask about, until the setup
+window is done with.
 
 The bundle identifier becomes permanent at signing: changing it later costs every user a
 fresh grant.
