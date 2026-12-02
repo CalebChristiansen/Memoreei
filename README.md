@@ -56,9 +56,10 @@ elsewhere. Point it somewhere else with `--home <dir>` or `MEMOREEI_HOME`.
    Open**, then **Open**. On macOS 15 and later, double-click once, then System Settings
    → Privacy & Security → **Open Anyway**. Once per download.
 4. **Full Disk Access**, which iMessage needs. macOS gives apps no way to ask, so a
-   window walks you through dragging Memoreei into the list, and notices when it's done.
-5. **The firewall** may ask whether *Memoreei Server* may accept incoming connections.
-   **Allow**, or other machines can't reach it.
+   window shows the clicks: unlock, drag Memoreei into the list, tick its box. When macOS
+   offers to **Quit & Reopen** Memoreei, take it: Memoreei comes back where it left off.
+5. **The firewall.** Memoreei tells you when macOS is about to ask whether *Memoreei
+   Server* may accept incoming connections: **Allow**, or other machines can't reach it.
 6. **The dashboard** opens in your browser. Set up iMessage under **Sources**, and
    WhatsApp or Signal too if WhatsApp for Mac or Signal Desktop is installed (Signal's
    *Connect* asks macOS once for its key: choose **Allow**). Then create a key under
