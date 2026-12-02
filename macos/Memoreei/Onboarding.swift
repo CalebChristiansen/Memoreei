@@ -76,9 +76,7 @@ final class OnboardingWindow: NSWindowController, NSWindowDelegate {
         let note = Panel(text: {
             let text = NSMutableAttributedString(string: "If macOS offers to ", attributes: small)
             text.append(NSAttributedString(string: "Quit & Reopen", attributes: smallBold))
-            text.append(NSAttributedString(string: ", say yes. When you\u{2019}re done here, if it asks about incoming connections, click ", attributes: small))
-            text.append(NSAttributedString(string: "Allow", attributes: smallBold))
-            text.append(NSAttributedString(string: " so your other devices can reach Memoreei.", attributes: small))
+            text.append(NSAttributedString(string: ", say yes. Memoreei will tell you what macOS asks next.", attributes: small))
             return text
         }())
 

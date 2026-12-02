@@ -15,9 +15,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   upgrade, its Full Disk Access window and macOS's firewall prompt ("accept incoming
   connections?") arrived together. Until that window is done with, by the grant or
   **Not Now**, the server now listens on this Mac only, which the firewall doesn't ask
-  about; then it restarts on `MEMOREEI_HOST` (every address, by default) and the
-  firewall asks. The dashboard and Memoreei Cloud work throughout; other machines reach
-  the server once setup is over.
+  about. Then, once per build, Memoreei says that macOS is about to ask and why to
+  click **Allow**, restarts the server on `MEMOREEI_HOST` (every address, by default),
+  and the firewall asks. The dashboard and Memoreei Cloud work throughout; other machines
+  reach the server once setup is over.
 
 ## [0.5.0] - 2026-11-29
 

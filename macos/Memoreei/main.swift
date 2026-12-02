@@ -44,17 +44,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         Log.app("Memoreei \(AppInfo.version) starting\(LaunchAgent.launchedByLaunchd ? " (launchd)" : "")")
-        // Setup first, the firewall after: until the Full Disk Access window is done with,
-        // the server listens on this Mac only, so macOS's "accept incoming connections?"
-        // waits its turn instead of arriving on top of it. Every new build is a new
-        // identity to both, so this is every first start after an install or upgrade.
+        // One question at a time: Full Disk Access, then a word about the firewall, then
+        // macOS's "accept incoming connections?". Until the first two are done with, the
+        // server listens on this Mac only, which the firewall doesn't ask about. Every new
+        // build is a new identity to both, so this is every first start after an update.
         let needsAccess = DiskAccess.check() == .missing
-        server.loopbackOnly = needsAccess
+        let needsIntroducing = !needsAccess && Firewall.needsIntroducing
+        server.loopbackOnly = needsAccess || needsIntroducing
         server.start()
         updates.start()
         if needsAccess {
             openWhenReady = false
             showOnboarding()
+        } else if needsIntroducing {
+            DispatchQueue.main.async { [weak self] in
+                Firewall.introduce()
+                self?.server.listenAsConfigured()
+            }
         }
     }
 
@@ -166,7 +172,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshMenu()
         switch server.state {
         case .running:
-            if openWhenReady && onboarding == nil {
+            // Not while it's on loopback for setup: it's about to restart.
+            if openWhenReady && onboarding == nil && !server.loopbackOnly {
                 openWhenReady = false
                 openDashboard()
             }
@@ -210,8 +217,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self = self else { return }
             self.onboarding = nil
             self.refreshMenu()
-            // Granted or skipped, the server may now listen beyond this Mac (and macOS ask
-            // about it). Not before a hand-over: launchd's copy starts its own server.
+            // Granted or skipped, the server may now listen beyond this Mac, and macOS ask
+            // about it once told it will. Not before a hand-over: launchd's copy starts its
+            // own server.
+            if Firewall.needsIntroducing { Firewall.introduce() }
             if !(granted && self.handsOverAfterGrant) { self.server.listenAsConfigured() }
             if granted { self.finishOnboarding() }
         }
