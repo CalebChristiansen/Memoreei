@@ -7,11 +7,15 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-01
+
+Memoreei.app's first start asks one thing at a time and shows what to click; the
+dashboard's amber bubbles are readable in dark mode.
+
 ### Fixed
 - **The dashboard's amber bubbles are readable in dark mode.** Their quiet buttons (the
   password offer's **Skip**) were amber on amber and their captions grey on amber; both
   now take the bubble's dark ink, in either theme.
-- **Memoreei.app asks one thing at a time on its first start.** After an install or an
 - **Memoreei.app's first start asks one thing at a time.** After an install or an
   upgrade, its Full Disk Access window and macOS's firewall prompt ("accept incoming
   connections?") arrived together. Now the server listens on this Mac only, which the
@@ -631,7 +635,8 @@ published: its release tests failed on a fresh install, against mcp 2.x.)
 - FastEmbed offline embeddings (ONNX)
 - Movie Ring and Contact Dossier example apps
 
-[Unreleased]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.0rc5...v0.5.0
 [0.5.0rc5]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.0rc4...v0.5.0rc5
 [0.5.0rc4]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.0rc3...v0.5.0rc4
