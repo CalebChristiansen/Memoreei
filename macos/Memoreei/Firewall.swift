@@ -1,13 +1,26 @@
 import AppKit
+import Security
 
 /// macOS's application firewall, which asks "accept incoming connections?" the first time
-/// the server listens beyond this Mac. Every new build is a new identity to it (ad-hoc
-/// signing), so it asks again after each update. The app says so first, once per build.
+/// the server listens beyond this Mac. It keeps each answer against the server's bundle ID
+/// and code hash, and with ad-hoc signing every update brings a new hash (the version is
+/// in the server's Info.plist, which the hash covers), so it asks again after each one.
+/// The app says so first, once per server hash.
 enum Firewall {
     private static let tool = "/usr/libexec/ApplicationFirewall/socketfilterfw"
     private static let introducedKey = "firewallIntroducedFor"
-    /// This copy of this build: the firewall tells apps apart by path and signature.
-    private static var build: String { "\(AppInfo.version) \(Bundle.main.bundlePath)" }
+
+    /// The server's code hash: what the firewall's answer is kept against.
+    private static var server: String {
+        var code: SecStaticCode?
+        var info: CFDictionary?
+        guard SecStaticCodeCreateWithPath(Paths.serverApp as CFURL, [], &code) == errSecSuccess,
+              let code = code,
+              SecCodeCopySigningInformation(code, [], &info) == errSecSuccess,
+              let hash = (info as? [String: Any])?[kSecCodeInfoUnique as String] as? Data
+        else { return "\(AppInfo.version) \(Paths.serverApp.path)" }
+        return hash.map { String(format: "%02x", $0) }.joined()
+    }
 
     /// Whether listening on MEMOREEI_HOST will make the firewall ask: it's on, isn't
     /// blocking everything (it doesn't ask then), and has no answer for this server yet.
@@ -15,20 +28,22 @@ enum Firewall {
         if ["127.0.0.1", "localhost", "::1"].contains(Settings.host) { return false }
         guard let state = query("--getglobalstate"), state.contains("enabled") else { return false }
         if query("--getblockall")?.contains("ENABLED") == true { return false }
-        // Unreadable: assume it asks, since saying so needlessly costs one click.
+        // An ad-hoc server always reads "not part of the firewall" here, answered or not
+        // (the answer is kept by hash, this looks by path); a signed one would read
+        // "permitted" or "blocked" once answered. Unreadable: assume it asks.
         guard let entry = query("--getappblocked", Paths.serverApp.path) else { return true }
         return entry.contains("not part of the firewall")
     }
 
-    /// Whether the user still needs telling: the firewall will ask, and this build hasn't
-    /// said so yet.
+    /// Whether the user still needs telling: the firewall will ask, and hasn't been
+    /// introduced for this server yet.
     static var needsIntroducing: Bool {
-        UserDefaults.standard.string(forKey: introducedKey) != build && willAsk
+        UserDefaults.standard.string(forKey: introducedKey) != server && willAsk
     }
 
     /// Say what macOS is about to ask and what to answer, before it does.
     static func introduce() {
-        UserDefaults.standard.set(build, forKey: introducedKey)
+        UserDefaults.standard.set(server, forKey: introducedKey)
         Log.app("telling the user the firewall will ask")
         NSApp.activate(ignoringOtherApps: true)
         let a = NSAlert()

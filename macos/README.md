@@ -53,11 +53,11 @@ hardened runtime (`entitlements.plist`); notarisation is still to be added. Unti
 then every build is a new app to macOS: after each update its Full Disk Access entry is
 still listed but switched off, and the user switches it back on (the app notices and
 reopens its setup window). The firewall asks about *Memoreei Server* again too, since
-its bundle is re-signed with the new version in it (and an ad-hoc signature fails the
-check the firewall keeps an answer by, so it may ask at every start). The app keeps the
-two apart: the server listens on loopback only, which the firewall doesn't ask about,
-until the setup window is done with and the app has said, once per build, that macOS is
-about to ask.
+the firewall keeps its answer against the server's bundle ID and code hash, and the new
+version in the server's `Info.plist` makes a new hash. The app keeps the two apart: the
+server listens on loopback only, which the firewall doesn't ask about, until the setup
+window is done with and the app has said, once per server hash, that macOS is about to
+ask.
 
 The bundle identifier becomes permanent at signing: changing it later costs every user a
 fresh grant.
