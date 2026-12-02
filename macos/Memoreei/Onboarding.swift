@@ -276,7 +276,11 @@ enum Picture {
     /// macOS's own gold padlock, as on System Preferences' lock button.
     static func lock() -> NSView {
         let path = "/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/LockedIcon.icns"
-        if let image = NSImage(contentsOfFile: path) { return sized(NSImageView(image: image)) }
+        if let image = NSImage(contentsOfFile: path) {
+            let view = NSImageView(image: image)
+            view.imageScaling = .scaleProportionallyUpOrDown
+            return sized(view)
+        }
         return symbol("lock.fill", NSColor(srgbRed: 0.85, green: 0.65, blue: 0.13, alpha: 1))
     }
 
