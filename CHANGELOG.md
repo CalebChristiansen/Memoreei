@@ -16,16 +16,19 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   upgrade, its Full Disk Access window and macOS's firewall prompt ("accept incoming
   connections?") arrived together. Now the server listens on this Mac only, which the
   firewall doesn't ask about, until the Full Disk Access window is done with (by the
-  grant or **Not Now**). Then, once per new server build, a Memoreei window says that
-  macOS is about to ask and why to click **Allow**; on **Continue** the server restarts
-  on `MEMOREEI_HOST` (every address, by default), and the window waits until macOS's
-  question is answered. The dashboard opens after that. Memoreei Cloud works throughout;
+  grant or **Not Now**). Then, once per new server build, a Memoreei window ("Let your
+  agents reach Memoreei") says to allow it when macOS asks; on **Continue** the server
+  restarts on `MEMOREEI_HOST` (every address, by default), and the window waits until
+  macOS's question is answered. The dashboard opens after that. Memoreei Cloud works throughout;
   other machines reach the server once setup is over.
 - **Granting Full Disk Access no longer talks over macOS.** Switching Memoreei on makes
   System Settings offer to **Quit & Reopen** it; the setup window used to jump in front
   of that with "Continue". It now stays behind and says to click **Quit & Reopen**, and
   the reopened Memoreei finishes setup (the firewall, Start at Login, the dashboard)
   instead of skipping it. **Continue** is still there for **Later**.
+- **The setup windows show what to click.** Full Disk Access is three numbered pictures
+  (macOS's lock, the Memoreei icon to drag, its ticked box) with a few words each,
+  instead of paragraphs; every setup window is the same size.
 
 ## [0.5.0] - 2026-11-29
 
