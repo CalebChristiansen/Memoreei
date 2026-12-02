@@ -2,238 +2,223 @@
 
 Status: **proposal, nothing built.** Written 2026-12-02. Google's rules quoted here were
 read from Google's own pages that day; they change, so recheck them before building.
+Claims about Apple Mail's and Thunderbird's files come from community sources and need
+the prototype in step 1 to confirm them.
 
 ## What exists today
 
-`connectors/email_connector.py` reads Gmail over IMAP with an App Password. It is one
-account (`GMAIL_EMAIL` / `GMAIL_APP_PASSWORD`). It reads `INBOX` only, so nothing you
-sent is in it. Each sync takes the 200 newest messages after the last UID it saw, so older
-mail is never filled in. It stores every message under one source,
-`email:<address>:INBOX`, which means `get_context` returns mail that is merely near in
-time, not the thread. The dashboard doesn't offer it (`DASHBOARD_CONNECTORS`).
+`connectors/email_connector.py` reads Gmail over IMAP with an App Password. It covers
+one account (`GMAIL_EMAIL` / `GMAIL_APP_PASSWORD`) and reads `INBOX` only, so nothing
+you sent is in it. Each sync takes the 200 newest messages after the last UID it saw,
+so older mail is never filled in. Every message goes into one source,
+`email:<address>:INBOX`, so `get_context` returns mail that is merely near in time,
+not the thread. The dashboard doesn't offer it.
 
-## Recommendation in one paragraph
+## Recommendation
 
-Do what desktop mail clients do. memoreei talks **IMAP to `imap.gmail.com`** and reads
-**`[Gmail]/All Mail`** with Gmail's IMAP extensions (`X-GM-MSGID`, `X-GM-THRID`,
-`X-GM-LABELS`, `X-GM-RAW`). It signs in with **OAuth (XOAUTH2)** the way Thunderbird does,
-or with an **App Password** where the user would rather. Both sign-ins feed the same
-connector. Each Gmail account is its own row in a new `mail_accounts` table, and its
-token sits in the existing encrypted vault. Each **thread** is a source
-(`gmail:<address>:<thread id>`), so context is the thread, and every account can be
-filtered, labelled and removed on its own. For the first testers, use one shared
-**Memoreei OAuth client**, published but unverified, so it works under Google's
-"personal use" exception. Keep App Passwords as the path that needs nothing from Google
-Cloud, and let anyone use their own client.
+**Let a mail app do the Google part, and read what it keeps on disk.** This is how
+memoreei already reads Signal Desktop, WhatsApp for Mac and iMessage.
 
-## 1. How email clients do it: IMAP + XOAUTH2 against the Gmail API
+- **On a Mac,** the user adds their Gmail accounts to **Apple Mail**, as many as they
+  like. Apple Mail signs in with Apple's own Google client, which Google has already
+  verified. It keeps each message under `~/Library/Mail/V*/` as an `.emlx` file, with
+  an SQLite index (`MailData/Envelope Index`). memoreei reads them. Memoreei.app
+  already has Full Disk Access for iMessage, and `~/Library/Mail` needs the same.
+- **On a Linux desktop,** the same with **Thunderbird**, which uses Mozilla's verified
+  Google client. It keeps mail as mbox files (or maildir) in its profile, under
+  `ImapMail/imap.gmail.com/`.
+- **On a headless box,** or anywhere without a mail app: **IMAP with an App Password**,
+  reading `[Gmail]/All Mail`. This is the existing connector, finished.
 
-| | IMAP with XOAUTH2 (Thunderbird, Apple Mail) | Gmail API |
-|---|---|---|
-| Scope Google requires | `https://mail.google.com/` only. Google's XOAUTH2 page names no other scope for IMAP. The consent screen asks for full access, delete included, even though memoreei only opens mailboxes read-only (`EXAMINE`). | `gmail.readonly` ("view your email messages and settings"). Narrower. |
-| Scope class | Restricted | Restricted (every `gmail.*` read scope is, `gmail.metadata` included) |
-| Several accounts | One connection and one token per account; nothing shared. | Same: one token per account. |
-| First sync speed | No per-request quota. The limit is **2,500 MB a day downloaded per account**. Fetching headers and text parts only (`BODYSTRUCTURE` then `BODY.PEEK[n]`), never attachment bytes, keeps 100k messages at roughly 1–2 GB. Embedding is the bottleneck: about 1,000 messages a minute on the Intel Air (backlog #14). | **6,000 quota units a minute per user.** `messages.get` costs 60 units with `format=full`/`raw` and 20 with `metadata`. That's about **100 full messages a minute**, so 100k messages take around 17 hours. |
-| Incremental sync | `UIDVALIDITY` + `UIDNEXT` on All Mail: new mail is `UID > last`. Deletions: All Mail's UID list (`UID SEARCH ALL`, a list of integers) compared with what's stored. Label changes: re-fetch `X-GM-LABELS` for a recent window, or use `CONDSTORE`/`MODSEQ` if Gmail advertises it after login. It isn't in the pre-login capability list; the prototype checks this. `IDLE` exists if push is ever wanted. | `history.list` from a `historyId` (2 units) returns adds, deletes and label changes. History is kept "typically at least a week"; an older `historyId` gets a 404 and a full resync. |
-| Labels against folders | Labels show up as folders. All Mail holds every message once; `X-GM-LABELS` lists its labels. Spam and Trash aren't in All Mail. | `labelIds` on each message. |
-| Threads | `X-GM-THRID`, the same id as the web UI and the API. | `threadId`. |
-| Attachments | `BODYSTRUCTURE` gives names, types and sizes without downloading anything. | `attachmentId`; `attachments.get` costs 20 units. |
-| Other providers | The same code reads iCloud, Fastmail and Yahoo (App Passwords) and Outlook.com (XOAUTH2). | Gmail only. |
-| Libraries | `imaplib` is in the standard library. | `httpx` (or google-api-python-client), batches of up to 100 (50 advised). |
+**Consequences:**
 
-**Why IMAP:** first syncs are many times faster under Google's current quotas. One code
-path serves OAuth and App Passwords, and later serves other mail providers. It is also
-what you meant by "the same logic that email clients use".
+- **No Memoreei Google client at all.** No Google Cloud project, no "Google hasn't
+  verified this app" screen, no 100-user cap, no verification, no yearly security
+  assessment.
+- **Several accounts come free.** The mail app manages them; memoreei lists the
+  accounts it finds, and the user ticks the ones to read.
+- **Other providers come free too:** iCloud, Outlook, Fastmail, whatever the mail app
+  is signed in to.
+- **It is literally "the same logic that email clients use":** the email client does it.
 
-**What IMAP costs:** the OAuth consent screen says memoreei could read, send and delete
-all mail. The Gmail API could ask for read-only. That's the main trade-off: see open
-decision A.
+Each account is a row in a new `mail_accounts` table. Each email **thread** is a source,
+so context is the thread. Each account can be filtered, labelled and removed on its own.
 
-## 2. The OAuth client problem
+## Why not memoreei's own Google sign-in
 
-Facts from Google's pages (2026-12-02):
+The first draft of this proposal recommended that: IMAP with XOAUTH2 through a shared
+Memoreei OAuth client. Google's rules make it costly for an open-source, self-hosted
+app. From Google's pages, 2026-12-02:
 
-- **Restricted scopes need verification**, unless an exception applies. One exception is
-  **personal use**: "you are the only user of your app or … used by only a few users,
-  all of whom are known personally to you". A user cap still applies.
-- **The security assessment (CASA)** applies to apps that can reach the data "from or
-  through a third-party server". It is **repeated every 12 months**, by a paid,
-  authorized assessor. Google's page has no explicit exemption for apps whose data stays
-  on the user's device. A self-hosted memoreei arguably passes nothing through a server
-  Memoreei runs, but Google decides at review. A **hosted Memoreei Cloud tenant** would
-  plainly count as a server.
-- **Unverified apps** with restricted scopes show a "Google hasn't verified this app"
-  screen before consent. They are capped at **100 new users in total**; Google's
-  "Manage app audience" help page says that cap covers the project's whole lifetime and
-  can't be reset.
-- **Testing status:** 100 listed test users, and **refresh tokens expire after 7 days**.
-  The "In production" status has no such expiry. Google's pages don't say outright
-  whether an unverified production app's tokens are long-lived. Other projects rely on
-  it, but treat it as unconfirmed until a token outlives a week.
-- **Desktop ("installed") clients** are public: Google says their secret "cannot" be
-  kept confidential. They must use PKCE and a **loopback redirect**
-  (`http://127.0.0.1:<port>`). The copy-the-code **out-of-band flow is gone**, and the
-  **device-code flow (for TVs) allows no Gmail scopes**.
-- Other limits: **100 refresh tokens per Google account per client**, after which the
-  oldest is silently dropped. A token unused for 6 months dies. Changing the account
-  password revokes tokens that have Gmail scopes.
+- **Scopes.** Every Gmail scope that reads mail is **restricted**, `gmail.readonly`
+  and `gmail.metadata` included. IMAP over OAuth accepts only `https://mail.google.com/`,
+  so the consent screen asks for full access, delete included.
+- **Verification.** Restricted scopes need verification unless an exception applies.
+  The **personal-use** exception covers apps "used by only a few users, all of whom
+  are known personally to you", and still has a user cap.
+- **The unverified-app cap.** An unverified app shows a warning screen and may take
+  **100 new users in total**, for the project's whole lifetime.
+- **Testing status.** In Testing, refresh tokens **expire after 7 days**.
+- **The yearly assessment.** Apps that reach the data "from or through a third-party
+  server" also need **CASA**, a paid assessment by an authorized lab, **every 12
+  months**. Published AL1 prices are about $500–$1,500 a year, before the work of
+  passing it.
+- **Desktop clients.** They are public clients: PKCE and a loopback redirect. The
+  device-code flow allows **no Gmail scopes**, and the copy-the-code flow is gone, so a
+  headless box needs a paste-back workaround.
+- **The Gmail API** would allow read-only consent, but its quota (6,000 units a minute
+  per user; 60 for a full `messages.get`) means about 100 messages a minute. A 100k
+  mailbox would take around 17 hours.
 
-| | Shared Memoreei client | Each user's own Google Cloud client | App Password over IMAP |
+All of that is avoided by letting Apple Mail or Thunderbird hold the Google grant. It
+comes back only if **Memoreei Cloud's hosted tier** wants a Gmail source: a hosted
+tenant has no mail app beside it, and it is plainly a server, so it would need its own
+verified client and CASA. That's a separate decision for when the hosted tier asks
+for it.
+
+## App Passwords, for headless boxes
+
+From Google's help page, 2026-12-02:
+
+- **Still offered,** with no end date, but "not recommended".
+- **Needs 2-Step Verification.** Not available to work or school accounts, to Advanced
+  Protection, or to accounts whose 2-Step Verification is security keys only.
+- **Revoked when the account password changes.**
+
+The password goes in the vault. A work account on a headless box has no path in this
+proposal. If that's ever needed, XOAUTH2 with the user's **own** Google Cloud client
+(each project serves one person, so there's no cap and no assessment) slots into the
+same IMAP reader.
+
+## How each kind is read
+
+| | Apple Mail (Mac) | Thunderbird (Linux desktop) | IMAP + App Password (anywhere) |
 |---|---|---|---|
-| Setup for the user | Click "Sign in with Google", then "Advanced → Go to Memoreei" past the unverified screen, then Allow. About 4 clicks. | About 15 minutes in Google Cloud Console: project, consent screen, set it to In production, Desktop client, paste the id and secret into memoreei. Hard for someone non-technical. | Turn on 2-Step Verification if it's off, open myaccount.google.com/apppasswords, copy 16 characters into memoreei. |
-| Who it can't serve | Anyone, once 100 people in total have used it. Workspace accounts whose admin blocks unverified apps. | No one. | Work or school accounts, Advanced Protection, and accounts whose 2-Step Verification is security keys only. |
-| Verification / CASA | Not needed under the personal-use exception. Needed to go past 100 users: verification (privacy policy, verified domain, demo video, Limited Use) and probably CASA every year. | Never: each project serves one person. | None. |
-| 7-day expiry | Avoided by publishing the client to In production (to be confirmed). | Same, as long as the user publishes it rather than leaving it in Testing. | Doesn't apply. Revoked when the account password changes. |
-| Risks | The client id ships in an open-source app, so anyone can reuse it and use up the 100-user cap. | Setup friction. | Google calls App Passwords "not recommended", though it announces no end date. One more secret for the user to manage. |
-| Needs from Caleb | A Google Cloud project and an OAuth client. | Nothing. | Nothing. |
+| Where | `~/Library/Mail/V*/<account>/…/*.emlx`, `.partial.emlx` when attachments are split off (their text body stays in the file) | `profiles.ini` → profile → `ImapMail/<server>/`, mbox per folder (`[Gmail].sbd/All Mail`), or maildir. Flatpak and Snap profiles live elsewhere (`~/.var/app/org.mozilla.Thunderbird/`, `~/snap/thunderbird/`). | `imap.gmail.com`, `[Gmail]/All Mail`, read-only (`EXAMINE`) |
+| New mail | The Envelope Index's row ids as a cursor, like iMessage's `chat.db` | Byte offset per mbox file (mbox only grows until compacted; a compaction triggers a rescan), or new files in maildir | `UID > last`, with `UIDVALIDITY` |
+| Deleted mail | Gone from the index → marked in memoreei (`marks.py`) | Gone after a rescan → marked | Gone from All Mail's UID list → marked |
+| Gmail labels | The mailboxes a message appears in | The folders it appears in | `X-GM-LABELS` |
+| Opened how | Read-only, never written. The index is copied the way the WhatsApp and Signal readers do theirs. | Read-only | Read-only |
 
-**Least friction for a small group of known testers:** the shared client, unverified
-and In production. Each tester clicks through one warning. App Passwords cost Caleb
-nothing and work today, so they're the bridge until the client exists, and the fallback
-after.
+All three hand the same parsed message to one shared ingest. That way threads,
+duplicates and labels come out the same whichever way the mail arrived.
 
-**At scale:** either (a) verify the shared client and pass CASA every year, with costs
-and process to price at the time; (b) send self-hosters to their own client, with a
-written walkthrough; or (c) both. A hosted tier would need (a) regardless.
+- **One message, stored once.** Gmail shows a message in every label's folder, so a
+  mail app may store it several times. memoreei keeps one copy per account, keyed by
+  `Message-ID` (or a hash of the headers when there is none), and records the labels it
+  was seen under.
+- **Threads by headers, not by Gmail.** A thread is the root of `References` /
+  `In-Reply-To`, the standard way mail clients thread. Local files don't carry Gmail's
+  thread id, and other providers have none. IMAP uses the same rule, so an account
+  moved from IMAP to Apple Mail keeps its threads.
 
-To keep the client id and secret out of the repo, inject them at build time into the
-Mac and Linux packages. Source installs then use their own client or an App Password.
-A desktop client's secret isn't really secret, but this follows the repo rule anyway.
+## Several accounts in memoreei's model
 
-## 3. Several accounts in memoreei's model
+- **Storage.** A `mail_accounts` table: `id`, `kind` (`apple_mail` / `thunderbird` /
+  `imap`), `address`, `label` (defaults to the address; the user can call it "Work"),
+  where it is (the mail app's account folder, or the IMAP host), `enabled`, a cursor,
+  `last_synced_at` and `last_error`. It replaces `email_checkpoint`. The vault holds
+  App Passwords only, one entry per account (`MAIL_PASSWORD:<id>`); the mail-app kinds
+  have no secret at all.
+- **Sources.** One per thread, `email:<address>:<thread key>`, where the key is a short
+  hash of the thread's root `Message-ID`. `get_context` returns the thread without
+  changes. `source_id` is the `Message-ID`.
+- **Keeping accounts apart.**
+  - A result says "Email · Work (you@gmail.com)".
+  - The `source` filter takes `email` for all mail, `email:<address>` for one account,
+    or a whole source for one thread. `Filter` already matches prefixes for platforms,
+    so this is small.
+  - `list_sources` and the dashboard roll threads up to one line per account; thousands
+    of threads mustn't each get a row.
+- **"Me."** Every enabled account's address joins the owner's identities, so mail it
+  sent reads as "me" in `participant` searches.
+- **Adding one.** The dashboard's Email tile lists the accounts found in Apple Mail or
+  Thunderbird. The user ticks one, optionally names it, and it syncs. "Add with an App
+  Password" covers the rest. Memoreei.app's Sources button opens the same page, so the
+  Mac and Linux do the same thing.
+- **Removing one.** Remove deletes the row and any vault entry; nothing is touched in
+  the mail app. Its mail stays searchable, as with every source today, unless the user
+  ticks "delete its mail too". That delete reaches paired memoreeis as deletes.
+- **The existing single account.** `GMAIL_EMAIL` becomes one `imap` row at startup. Its
+  old `email:<address>:INBOX` rows are re-keyed when the first sync meets the same
+  `Message-ID`, so nothing is stored twice.
 
-- **Storage:** a new `mail_accounts` table: `id`, `address`, `label` (defaults to the
-  address; the user can call it "Work"), `auth` (`oauth` / `app_password`), `client`
-  (`memoreei` / `own`), and sync state (`uidvalidity`, `last_uid`, `oldest_uid_done`,
-  `bytes_today`, `last_synced_at`, `last_error`). It replaces `email_checkpoint`. The
-  setting-per-variable shape of `catalog.CONNECTORS` doesn't fit a list, so Gmail gets
-  an "accounts" kind in the dashboard, as Signal got `connect`.
-- **Sources:** each thread is a source, `gmail:<address>:<X-GM-THRID>`, like a chat
-  elsewhere. `get_context` then returns the thread unchanged. `source_id` is
-  `X-GM-MSGID`, which is unique in the account and survives label moves.
-- **Keeping accounts apart:** a result says "Gmail · Work" (the label). The `source`
-  filter learns one more level: `gmail` is every account, `gmail:<address>` is one
-  account, and the full source is one thread. `Filter` already does prefix matches for
-  platforms, so this is small. `list_sources` and the dashboard roll threads up to one
-  line per account; thousands of threads mustn't each get a row.
-- **"Me":** each account's address joins the owner's identities, so mail it sent reads
-  as "me" in `participant` searches.
-- **Removing one:** Remove on the account revokes the token at Google
-  (`oauth2.googleapis.com/revoke`), then deletes its vault entry and its row. Its mail
-  stays searchable, as with every other source today, unless the user ticks "delete its
-  mail too". That delete reaches paired memoreeis as deletes.
-- **The existing single account** (`GMAIL_EMAIL`) becomes one row with
-  `auth=app_password` at startup. Its old `email:<address>:INBOX` rows are re-keyed when
-  the first All Mail sync meets the same `Message-ID`, so nothing is stored twice.
+## What to index
 
-## 4. Token storage
+- **Everything the mail app holds for the ticked accounts,** All Mail and Sent included.
+  Spam, Trash and Drafts are skipped. The mail app decides how far back that goes; IMAP
+  backfills newest first, resumably, under about 2 GB a day (Google's IMAP limit is
+  2,500 MB a day per account).
+- **Per message:**
+  - subject (as `summary`);
+  - from, to and cc: names as `participants`, addresses in metadata;
+  - the date;
+  - the plain-text body, or the HTML stripped to text;
+  - labels;
+  - attachment names, types and sizes, not their contents.
+- **Quoted replies are stripped** (`On … wrote:` and `>` blocks); otherwise every reply
+  repeats the whole thread. The 4,000-character cap stays.
+- **Bulk mail.** Local files don't carry Gmail's Promotions or Social categories. The
+  nearest signal is a `List-Unsubscribe` or `Precedence: bulk` header: see open
+  decision C.
+- **Size.** About 5–10 KB a message on disk (text, FTS, a 1.5 KB vector), plus 1.5 KB of
+  RAM in the vector index (backlog #33).
+  - A 100k-message mailbox adds roughly 0.5–1 GB to `memoreei.db` and about 150 MB of
+    RAM.
+  - It takes 1–2 hours to embed on the Intel Air, less on Apple silicon.
+  - The status page should show progress ("12,400 of 58,000"), as backlog #14 and #25
+    ask for every big source.
 
-Use **the vault** (`storage/vault.py`, the `secrets` table in the encrypted
-`memoreei.db`). One entry per account, `GMAIL_TOKEN:<account id>`, holds the refresh
-token or the App Password. Access tokens live in memory for their hour.
+## Risks
 
-Why not the OS keychain or a file beside `memoreei.key`: the vault already works the
-same on the Mac, on a Linux desktop and on a headless box. Its protection is the
-database key's, wherever that lives: the keyring, `memoreei.key` or `MEMOREEI_DB_KEY`.
-The Mac Keychain is avoided until the app has a Developer ID (see `storage/key.py`). A
-separate token file would be one more secret to protect and back up. The vault also
-travels with the database when someone moves to a new machine or leaves the hosted
-tier.
-
-**Signing in without a desktop.** The device-code flow can't be used for Gmail, so:
-
-1. **Dashboard, the usual way:** "Sign in with Google" redirects to
-   `http://127.0.0.1:<dashboard port>/admin/sources/gmail/callback`, with PKCE and a
-   one-time `state`. On a headless box reached through `ssh -L`, the browser follows
-   that redirect into the tunnel, so it works there too. The callback authenticates by
-   its `state`, not the session cookie: a dashboard opened as `localhost` doesn't send
-   its cookie to `127.0.0.1`. Whether Google accepts a path on a loopback redirect is a
-   prototype check. If it doesn't, a tiny listener on a random port serves `/`.
-2. **Paste the address back:** when the dashboard is reached over the LAN or the public
-   listener, Google's redirect goes to the browser's own `127.0.0.1` and fails to load.
-   The page then asks the user to paste that address bar URL into memoreei. That is still
-   the loopback flow, completed by hand; rclone and gcloud do the same.
-3. **CLI:** `memoreei gmail add` prints the URL and waits for the pasted address. It is
-   the same code as 2.
-4. **App Password:** a form field. It works anywhere.
-
-Linux desktop, Linux headless and the Mac all go through the dashboard. Memoreei.app's
-Sources button opens the same page, so every flow is the same on both systems.
-
-## 5. What to index
-
-- **Read `[Gmail]/All Mail`**, which includes Sent and excludes Spam and Trash. Mail
-  moved to Trash leaves All Mail, so Gmail can join `marks.APPS`: "deleted in Gmail on
-  …", or mirrored under `MEMOREEI_MIRROR_DELETIONS`.
-- **Each message is stored with:** subject (as `summary`); from, to and cc (names as
-  `participants`, addresses in metadata); date; the plain-text body, or HTML stripped
-  to text; labels; thread id; and attachment names, types and sizes (names only, not
-  contents).
-- **Strip quoted replies** (`On … wrote:` and `>` blocks). Otherwise every reply repeats
-  the thread and crowds the results. Keep the existing 4,000-character cap.
-- **Skip by default:** Spam and Trash (already absent from All Mail), and **Promotions**
-  (`X-GM-RAW "-category:promotions"`), often half a mailbox and rarely searched for.
-  Social, Updates and Forums are open decision C: Updates holds receipts, which people
-  do search for.
-- **Backfill newest first**, so this year's mail is searchable within minutes. Then work
-  backwards, resuming across restarts and staying under about 2 GB a day per account.
-  The status page shows "12,400 of 58,000"; this is backlog #14 and #25, which every
-  big source needs anyway.
-- **Size:** about 5–10 KB a message on disk (text, FTS, a 1.5 KB vector), plus 1.5 KB
-  of RAM for the vector index (backlog #33). A 100k-message mailbox adds roughly 0.5–1 GB
-  to `memoreei.db` and about 150 MB of RAM. It takes 1–2 hours to embed on the Intel
-  Air, less on Apple silicon. Each later sync takes seconds.
-
-## Alternatives considered
-
-- **The Gmail API with `gmail.readonly`.** Narrower consent and cleaner incremental sync,
-  but about 17 hours for a 100k first sync under today's quota, and Gmail only. It
-  remains the choice if the consent wording matters more than speed (decision A).
-- **A Google Takeout `.mbox` upload** (the dashboard's "upload" kind). It needs no OAuth
-  and has no quota, and it backfills a whole mailbox at once. But it is a snapshot, a
-  Takeout takes hours to days to arrive, and nothing stays current. It could complement
-  IMAP for very large mailboxes, or serve as a generic mbox import later.
-- **An OAuth broker on memoreei.com** (a web client with the secret held server-side).
-  It would show no "unverified" wording once verified, but it puts Memoreei's server in
-  the token path, which guarantees CASA. Not worth it while self-hosting is the norm.
+- **Formats nobody documents.** Apple's and Mozilla's storage can change with an
+  update; memoreei lives with the same risk for Signal and WhatsApp. Each reader fails
+  loudly ("Apple Mail's files changed, update memoreei"), never silently.
+- **The mail app has to keep running.** Apple Mail and Thunderbird only fetch while
+  they're open. The dashboard says when an account's newest mail looks stale.
+- **Thunderbird may not keep everything.** It may keep only folders it has synced or
+  opened, depending on its "Synchronization & Storage" settings. Community threads
+  disagree, so the prototype checks; the dashboard may need to tell users which setting
+  to turn on.
+- **Linux mail apps other than Thunderbird** (Evolution, Geary) aren't covered at first.
 
 ## Open decisions for Caleb
 
-- **A. IMAP's full-access consent, or the API's read-only consent?** IMAP is
-  recommended for speed, App Passwords and other providers. The API reads better on the
-  consent screen.
-- **B. Create a shared Memoreei Google Cloud project and OAuth client now?** It needs
-  your go-ahead and your account. Until then, testers can use App Passwords.
-- **C. Which mail to skip by default:** Promotions only, or Social, Updates and Forums
-  too?
-- **D. How far back to go:** everything (recommended, newest first), or a limit such as
-  5 years.
-- **E. Removing an account:** keep its mail (today's behaviour for every source) with a
-  "delete too" box, or delete by default?
-- **F. The shared client id:** baked into the packaged apps only (recommended, keeps the
-  repo clean), or in the source too?
-- **G. Is it worth verification and CASA past 100 users, or should self-hosters bring
-  their own client?** Not needed until the cap is near.
+- **A. The direction.** Mail app files on desktops, an App Password over IMAP elsewhere,
+  and no Memoreei Google client. Is that it?
+- **B. Linux mail apps.** Thunderbird only at first, or Evolution as well?
+- **C. Bulk mail** (`List-Unsubscribe`). Index it like everything else, rank it lower,
+  or skip it?
+- **D. Removing an account.** Keep its mail (today's behaviour) with a "delete too" box,
+  or delete by default?
+- **E. Which accounts.** Only the ones the user ticks (recommended), or every account
+  the mail app has?
 
 ## Rough build plan
 
-1. **Prototype (throwaway, on this branch).** Needs a test Gmail account Caleb picks, and
-   either an App Password or a client he creates. It checks: XOAUTH2 login; `CONDSTORE`
-   in the post-login capabilities; Google accepting a path on the loopback redirect;
-   text-only fetch sizes on a real mailbox. Leave a refresh token from an unverified
-   In-production client unused for 8 days to confirm it doesn't expire.
-2. **Storage:** `mail_accounts`, vault entries, migration of `GMAIL_*` and of the old
+1. **Prototype (throwaway, on this branch).**
+   - **Needs:**
+     - a Mac with Apple Mail and a test Gmail account Caleb picks;
+     - a Linux desktop with Thunderbird and the same account.
+   - **Checks:**
+     - that `.emlx` / `.partial.emlx` hold the full text body;
+     - how Gmail's labels and All Mail appear in each app's files;
+     - how each app records an account's address;
+     - whether Thunderbird keeps All Mail offline by default;
+     - the Envelope Index as a cursor.
+2. **Shared ingest.** Message parsing, threading by headers, quoted-text stripping, one
+   copy per `Message-ID`, labels, attachment names, deletion marks. Tests use made-up
+   mail only.
+3. **Readers.** Apple Mail (`.emlx` + Envelope Index), Thunderbird (mbox and maildir,
+   all three profile locations), IMAP (All Mail, App Password, resumable backfill).
+4. **Storage.** `mail_accounts`, the vault entries, migration of `GMAIL_*` and of the old
    `email:` rows.
-3. **Connector:** All Mail, `X-GM-*`, text-only fetch, quoted-text stripping, newest-first
-   resumable backfill with a daily byte budget, incremental sync, deletion marks. Tests
-   against a fake IMAP server, with no real mail in fixtures.
-4. **Sign-in:** the App Password form; OAuth with loopback, paste-back and
-   `memoreei gmail add`; revoke on remove.
-5. **Dashboard and app:** a Gmail tile with an account list (add, rename, remove),
-   progress, and the Memoreei.app button.
-6. **Search:** the account-level `source` filter, account labels in results, roll-up in
-   `list_sources`, the account addresses as "me".
-7. **Docs:** README, `docs/connectors.md`, CHANGELOG. Release as a minor version.
+5. **Dashboard and app.** An Email tile listing the accounts found (tick, name, remove),
+   "Add with an App Password", progress, and a staleness warning. Full Disk Access
+   status on the Mac, as iMessage has. The Memoreei.app button opens it.
+6. **Search.** The account-level `source` filter, account labels in results, roll-up in
+   `list_sources`, account addresses as "me".
+7. **Docs.** README, `docs/connectors.md`, CHANGELOG. Release as a minor version.
 
-Steps 2–7 are roughly one to two weeks of focused work. Step 1 is a day once there is a
-test account.
+Steps 2–7 are roughly one to two weeks of focused work. The prototype is a day or two
+once there is a test account on a Mac and on a Linux desktop.
