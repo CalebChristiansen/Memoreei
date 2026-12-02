@@ -50,22 +50,20 @@ final class OnboardingWindow: NSWindowController, NSWindowDelegate {
         let title = NSTextField(labelWithString: "Let Memoreei read your Messages")
         title.font = .systemFont(ofSize: 24, weight: .bold)
 
+        // Numbered, each a picture of the thing and a few words. System Preferences (up
+        // to macOS 12) has a lock and checkboxes; System Settings (13 on) asks for the
+        // password itself and has switches.
         let icon = DraggableAppIcon()
-        let dragCaption = caption("Drag me in")
-        let dragTile = DashedBox(views: [icon, dragCaption])
-        // System Preferences (up to macOS 12) has a lock to click and checkboxes; System
-        // Settings (13 on) asks for the password itself and has switches.
-        var tiles: [NSView] = []
-        if settings == "System Preferences" {
-            tiles += [tile(Picture.lock(), "Click the lock"), arrow()]
-        }
-        tiles += [dragTile, arrow()]
-        tiles += settings == "System Preferences"
-            ? [tile(Picture.checkbox(), "Tick the box")]
-            : [tile(Picture.switchOn(), "Switch it on")]
-        let row = NSStackView(views: tiles)
-        row.alignment = .centerY
-        row.spacing = 18
+        let dragBox = DashedBox(views: [icon])
+        var steps: [(NSView, String)] = []
+        if settings == "System Preferences" { steps.append((Picture.lock(), "Unlock \(settings)")) }
+        steps.append((dragBox, "Drag Memoreei into the list"))
+        steps.append(settings == "System Preferences"
+            ? (Picture.checkbox(), "Tick its box") : (Picture.switchOn(), "Switch it on"))
+        let row = NSStackView(views: steps.enumerated().map { tile($0.element.0, $0.offset + 1, $0.element.1) })
+        row.alignment = .top
+        row.distribution = .fillEqually
+        row.spacing = 16
 
         let note = Panel(text: {
             let text = NSMutableAttributedString(string: "Then, if macOS asks: ", attributes: small)
@@ -107,10 +105,10 @@ final class OnboardingWindow: NSWindowController, NSWindowDelegate {
             stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             stack.topAnchor.constraint(equalTo: content.topAnchor),
             stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            row.centerXAnchor.constraint(equalTo: stack.centerXAnchor),
+            row.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -64),
             note.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -64),
             footer.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -64),
-            dragTile.widthAnchor.constraint(equalToConstant: 148),
+            dragBox.widthAnchor.constraint(equalToConstant: 112),
             icon.widthAnchor.constraint(equalToConstant: 88),
             icon.heightAnchor.constraint(equalToConstant: 88),
         ])
@@ -120,29 +118,21 @@ final class OnboardingWindow: NSWindowController, NSWindowDelegate {
     private let small: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor]
     private let smallBold: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13, weight: .bold), .foregroundColor: NSColor.labelColor]
 
-    private func caption(_ text: String) -> NSTextField {
-        let field = NSTextField(labelWithString: text)
-        field.font = .systemFont(ofSize: 13)
-        field.textColor = .secondaryLabelColor
-        field.alignment = .center
-        return field
-    }
-
-    /// A step: what it looks like, and a word or two.
-    private func tile(_ picture: NSView, _ text: String) -> NSView {
-        let tile = NSStackView(views: [picture, caption(text)])
+    /// A step: what it looks like, then its number and a few words.
+    private func tile(_ picture: NSView, _ n: Int, _ text: String) -> NSView {
+        let label = NSTextField(wrappingLabelWithString: text)
+        label.font = .systemFont(ofSize: 14)
+        label.preferredMaxLayoutWidth = 150
+        let words = NSStackView(views: [NumberBadge(n), label])
+        words.alignment = .top
+        words.spacing = 8
+        let frame = NSStackView(views: [picture])  // one height for every picture
+        frame.heightAnchor.constraint(equalToConstant: 120).isActive = true
+        let tile = NSStackView(views: [frame, words])
         tile.orientation = .vertical
         tile.alignment = .centerX
-        tile.spacing = 8
-        tile.widthAnchor.constraint(equalToConstant: 120).isActive = true
+        tile.spacing = 10
         return tile
-    }
-
-    private func arrow() -> NSView {
-        let view = NSImageView(image: NSImage(systemSymbolName: "arrow.right", accessibilityDescription: "then")!
-            .withSymbolConfiguration(.init(pointSize: 20, weight: .semibold))!)
-        view.contentTintColor = .tertiaryLabelColor
-        return view
     }
 
     private func waiting() {
@@ -317,6 +307,28 @@ enum Picture {
             NSColor.white.setFill()
             NSBezierPath(ovalIn: NSRect(x: track.maxX - 30, y: track.minY + 2, width: 28, height: 28)).fill()
         }
+    }
+}
+
+/// A step's number: cream on a teal circle.
+final class NumberBadge: NSView {
+    private let n: Int
+    init(_ n: Int) {
+        self.n = n
+        super.init(frame: NSRect(x: 0, y: 0, width: 22, height: 22))
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: 22).isActive = true
+        heightAnchor.constraint(equalToConstant: 22).isActive = true
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func draw(_ dirtyRect: NSRect) {
+        Brand.teal.setFill()
+        NSBezierPath(ovalIn: bounds).fill()
+        let text = NSAttributedString(string: "\(n)", attributes: [
+            .font: NSFont.systemFont(ofSize: 12, weight: .bold), .foregroundColor: Brand.cream,
+        ])
+        let size = text.size()
+        text.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2))
     }
 }
 
