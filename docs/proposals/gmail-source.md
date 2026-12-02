@@ -1,6 +1,6 @@
 # Proposal: Gmail as a source, several accounts at once
 
-Status: **proposal, nothing built.** Written 2026-12-02. Google's rules quoted here were
+Status: **direction chosen (decision A), nothing built.** Written 2026-12-02. Google's rules quoted here were
 read from Google's own pages that day; they change, so recheck them before building.
 Apple Mail's files were checked read-only on macOS 12, against about 37,000 real Gmail
 messages in three accounts. Only counts and structure were read, no content; the
@@ -312,8 +312,9 @@ included.
 
 ## Open decisions for Caleb
 
-- **A. The direction.** Mail app files on desktops, an App Password over IMAP elsewhere,
-  and no Memoreei Google client. Is that it?
+- **A. The direction.** Decided. Caleb, 2026-12-02: "okay, yeah let's support both".
+  That means mail app files on desktops and an App Password over IMAP elsewhere,
+  with no Memoreei Google client.
 - **B. Linux mail apps.** Thunderbird only at first, or Evolution as well?
 - **C. The `bulk` weight's default.** Decided: 0.75.
 - **D. Removing an account.** Keep its mail (today's behaviour) with a "delete too" box,
