@@ -19,8 +19,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   grant or **Not Now**). Then, once per new server build, a Memoreei window ("Let your
   agents reach Memoreei") says to allow it when macOS asks; on **Continue** the server
   restarts on `MEMOREEI_HOST` (every address, by default), and the window waits until
-  macOS's question is answered. The dashboard opens after that. Memoreei Cloud works throughout;
-  other machines reach the server once setup is over.
+  macOS's question is answered. The dashboard opens after that. Memoreei Cloud works
+  throughout; other machines reach the server once setup is over.
 - **Granting Full Disk Access no longer talks over macOS.** Switching Memoreei on makes
   System Settings offer to **Quit & Reopen** it; the setup window used to jump in front
   of that with "Continue". It now stays behind and says to click **Quit & Reopen**, and
