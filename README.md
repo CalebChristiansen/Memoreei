@@ -483,7 +483,7 @@ with `memoreei import …`. `memoreei import --help` lists the formats.
 
 | Tool | Does | Network |
 |---|---|:---:|
-| `search_memoreei` | hybrid search, narrowed by `participant`, `participant_scope`, `source`, `after`, `before` | ✅ |
+| `search_memoreei` | hybrid search, narrowed by `participant`, `participant_scope`, `source`, `after`, `before`, and ranked by `weights` | ✅ |
 | `get_context` | the messages before and after a search result, in its chat | ✅ |
 | `list_sources` | the most-messaged people (with their chats) and group chats; `name` finds anyone | ✅ |
 | `sync` | refresh everything configured on the server; no arguments | ✅ |
@@ -510,6 +510,15 @@ Every filter narrows the search before anything is ranked, so a filtered search
 returns the best matches among those messages. A search returns `results`, plus
 `people` when you named one and a `note` whenever there's something to explain, such
 as a name that fits several people or why nothing came back.
+
+**Ranking by kind of source.** `weights` lets a search count some sources more or less:
+`{"email": 1}` ranks mail like chats, `{"email:you@example.com": 0}` leaves one account
+out. A key is a kind of source, an account or chat, or one source, and the most specific
+one wins; `bulk` is newsletters and other bulk mail, on top of its source's weight. 1 is
+normal, 0 leaves it out, 2 is the most. By default email is 0.9 and bulk mail 0.75, so
+mail ranks a little below an equally good chat message. Weights last for one search
+only; nothing is remembered between requests. The result's `weights_applied` lists
+what was used.
 
 ---
 

@@ -26,6 +26,7 @@ from memoreei.connectors.messenger_connector import parse_messenger_export
 from memoreei.connectors.sms_connector import parse_sms_backup
 from memoreei.search.embeddings import EmbeddingProvider
 from memoreei.search.hybrid import HybridSearch
+from memoreei.search.weights import Weights
 from memoreei.search.people import (
     MAX_PEOPLE, SCOPES, Directory, Filter, Person, fold, looks_like_identifier, matches_name,
     parse_date,
@@ -122,6 +123,7 @@ class MemoryTools:
         before: str | None = None,
         weak_match_note: bool = False,
         any_words: bool = False,
+        weights: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Search, narrowed first by any filters; see server.search_memoreei for the contract.
 
@@ -134,10 +136,13 @@ class MemoryTools:
                 f"participant_scope must be one of {', '.join(SCOPES)}, not {participant_scope!r}."
             )
         limit = max(1, min(int(limit), 100))
+        weighed = Weights(weights)  # before anything else: a bad weight is the caller's to fix
         contacts = await self.db.get_contacts()
-        out: dict[str, Any] = {"results": []}
-        filt = Filter()
+        out: dict[str, Any] = {"results": [], "weights_applied": weighed.applied()}
+        filt = Filter(left_out=weighed.left_out() or None)
         described: list[str] = []
+        if filt.left_out:
+            described.append("weights leaving out " + ", ".join(repr(k) for k in sorted(filt.left_out)))
 
         if source:
             source = source.strip()
@@ -209,7 +214,8 @@ class MemoryTools:
                 out["note"] = " ".join(notes)
 
         stats: dict[str, int] = {}
-        scored = await self.search.search_items(query, limit, filt, stats, any_words=any_words)
+        scored = await self.search.search_items(query, limit, filt, stats, any_words=any_words,
+                                               weights=weighed)
         peers = await peer_names(self.db)
         out["results"] = [present(item, contacts, peers) for _, item in scored]
         if weak_match_note and out["results"] and not stats.get("keyword_hits"):

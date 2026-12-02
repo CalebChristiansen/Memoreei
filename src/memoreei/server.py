@@ -139,7 +139,8 @@ apps they have connected. They are the owner, and appear in results as sender "m
 To answer a question about their messages:
 1. Call search_memoreei. Put a few distinctive words in query. If the question is about \
 someone, put that person in participant: a first name, a full name or a phone number all \
-work. Keep names out of query.
+work. Keep names out of query. Email ranks a little below chats; if the question is \
+about mail, pass weights {"email": 1}.
 2. Read each result's sender, chat and date. If a result looks right but you need what \
 was said around it (a reply, what "it" means), call get_context with its id.
 3. If results is empty, read note: it says why. Try other words, a shorter name or fewer \
@@ -181,6 +182,13 @@ async def search_memoreei(
         description="Only one app ('imessage', 'whatsapp', 'signal', …) or one chat, by "
                     "a result's source. For a person, use participant instead.")] = None,
     limit: Annotated[int, Field(ge=1, le=100, description="How many results. Default 10.")] = 10,
+    weights: Annotated[dict[str, float] | None, Field(
+        description="Rank kinds of source up or down for this search only. Keys are a kind "
+                    "('email'), an account or chat ('email:<address>') or one source; the "
+                    "most specific key wins. 'bulk' is newsletters and other bulk mail, on "
+                    "top of its source's weight. 1 is normal, 0 leaves it out, up to 2. "
+                    "Defaults: email 0.9, bulk 0.75, everything else 1. Example: "
+                    "{'email': 1, 'bulk': 1} ranks mail like chats.")] = None,
 ) -> SearchResult:
     """Search the owner's messages by meaning and by keyword, best match first.
 
@@ -199,6 +207,7 @@ async def search_memoreei(
         before=before,
         weak_match_note=WEAK_MATCH_NOTE,
         any_words=ANY_WORDS,
+        weights=weights,
     )
 
 
@@ -622,6 +631,7 @@ ALIASES: dict[str, dict[str, str]] = {
         "since": "after", "from_date": "after", "start_date": "after", "start": "after",
         "until": "before", "to_date": "before", "end_date": "before", "end": "before",
         "platform": "source", "app": "source", "max_results": "limit", "n": "limit", "k": "limit",
+        "weight": "weights", "source_weights": "weights",
     },
     "get_context": {"id": "memory_id", "message_id": "memory_id", "memoryid": "memory_id",
                     "result_id": "memory_id", "source_id": "memory_id"},

@@ -193,11 +193,13 @@ class Filter:
     sources: set[str] | None = None       # exact sources
     after_ts: int | None = None
     before_ts: int | None = None          # exclusive
+    left_out: set[str] | None = None      # sources, or prefixes of them ('email' or 'email:…'), dropped
 
     @property
     def empty(self) -> bool:
         return all(v is None for v in (self.labels, self.phones, self.chats, self.platforms,
-                                       self.sources, self.after_ts, self.before_ts))
+                                       self.sources, self.after_ts, self.before_ts,
+                                       self.left_out))
 
     @property
     def has_person(self) -> bool:
@@ -230,6 +232,9 @@ class Filter:
         if self.before_ts is not None:
             clauses.append("ts < ?")
             params.append(self.before_ts)
+        for prefix in sorted(self.left_out or ()):
+            clauses.append("NOT (source = ? OR substr(source, 1, ?) = ?)")
+            params.extend([prefix, len(prefix) + 1, prefix + ":"])
         return " AND ".join(clauses) or "1", params
 
     def mask(self, index: "_VectorIndex") -> np.ndarray | None:
@@ -254,6 +259,11 @@ class Filter:
             keep &= index.ts >= self.after_ts
         if self.before_ts is not None:
             keep &= index.ts < self.before_ts
+        if self.left_out:
+            prefixes = tuple(p + ":" for p in self.left_out)
+            dropped = {s for s in index.vocab("sources")
+                       if s in self.left_out or s.startswith(prefixes)}
+            keep &= ~index.isin("sources", dropped)
         return keep
 
 

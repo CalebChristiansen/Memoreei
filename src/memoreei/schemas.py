@@ -43,6 +43,8 @@ class SearchResult(TypedDict):
         description="Who participant matched; more than one means the name was ambiguous")]]
     note: NotRequired[Annotated[str | None, Field(
         description="Why results are empty or broader than asked; read it before answering")]]
+    weights_applied: NotRequired[Annotated[dict[str, float], Field(
+        description="The weights this search ranked by: the defaults, with any given on top")]]
 
 
 class Context(TypedDict):

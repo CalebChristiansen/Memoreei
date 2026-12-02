@@ -352,7 +352,9 @@ included.
      `hybrid.py`, 0 folded into `Filter`, defaults in code and in the tool's
      description, and `weights_applied` in the result.
 
-   The weights are useful on their own and could ship first.
+   The weights are built on this branch, ahead of the rest: `search/weights.py`,
+   with tests in `tests/test_weights.py`. The `bulk` key waits for a connector that
+   marks bulk mail.
 7. **Docs.** README, `docs/connectors.md`, CHANGELOG. Release as a minor version.
 
 Steps 2–7 are roughly one to two weeks of focused work. The rest of the prototype is

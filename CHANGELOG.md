@@ -7,6 +7,18 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Searches can rank kinds of source up or down.** `search_memoreei` takes `weights`,
+  for that request only: `{"email": 1}` ranks mail like chats, `{"email:<address>": 0}`
+  leaves one account out. Keys are a kind, an account or chat, or one source, the most
+  specific winning; `bulk` weighs newsletters and other bulk mail. The result's
+  `weights_applied` says what was used.
+
+### Changed
+- **Email ranks a little below chats by default** (weight 0.9), and mail marked as bulk
+  lower still (0.75 on top). An email that is the best match still comes first when
+  nothing else matches as well. `{"email": 1, "bulk": 1}` restores the old order.
+
 ## [0.5.1] - 2026-12-01
 
 Memoreei.app's first start asks one thing at a time and shows what to click; the
