@@ -31,7 +31,7 @@ final class OnboardingWindow: NSWindowController, NSWindowDelegate {
     init(onDone: @escaping (_ granted: Bool) -> Void) {
         self.onDone = onDone
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 672, height: 440),
+            contentRect: NSRect(origin: .zero, size: Brand.setupWindowSize),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Welcome to Memoreei"
         window.backgroundColor = Brand.surface
@@ -44,40 +44,32 @@ final class OnboardingWindow: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// Pictures of what the user will see and click, in order, a word or two each.
     private func build() {
         let settings = AppInfo.settingsName
         let title = NSTextField(labelWithString: "Let Memoreei read your Messages")
         title.font = .systemFont(ofSize: 24, weight: .bold)
-        let intro = label("macOS keeps Messages locked. Memoreei needs Full Disk Access, and only you can give it.",
-                          size: 15, color: .secondaryLabelColor)
-
-        let steps = NSStackView(views: [
-            step(1, bold("Click ", settings == "System Settings" ? "Open System Settings" : "Open System Preferences", ".")),
-            step(2, NSAttributedString(string: "Drag the Memoreei icon into the list.", attributes: body)),
-            step(3, {
-                let text = NSMutableAttributedString(string: "Turn its switch on. ", attributes: body)
-                text.append(NSAttributedString(string: "After an update it's already listed, just off.",
-                                               attributes: body.merging([.foregroundColor: NSColor.secondaryLabelColor]) { $1 }))
-                return text
-            }()),
-        ])
-        steps.orientation = .vertical
-        steps.alignment = .leading
-        steps.spacing = 12
 
         let icon = DraggableAppIcon()
-        let caption = label("Drag me in", size: 13, color: .secondaryLabelColor)
-        caption.alignment = .center
-        let iconBox = DashedBox(views: [icon, caption])
-
-        let stepsRow = NSStackView(views: [steps, iconBox])
-        stepsRow.alignment = .centerY
-        stepsRow.spacing = 24
+        let dragCaption = caption("Drag me in")
+        let dragTile = DashedBox(views: [icon, dragCaption])
+        // System Preferences (up to macOS 12) has a lock to click and checkboxes; System
+        // Settings (13 on) asks for the password itself and has switches.
+        var tiles: [NSView] = []
+        if settings == "System Preferences" {
+            tiles += [tile(Picture.lock(), "Click the lock"), arrow()]
+        }
+        tiles += [dragTile, arrow()]
+        tiles += settings == "System Preferences"
+            ? [tile(Picture.checkbox(), "Tick the box")]
+            : [tile(Picture.switchOn(), "Switch it on")]
+        let row = NSStackView(views: tiles)
+        row.alignment = .centerY
+        row.spacing = 18
 
         let note = Panel(text: {
-            let text = NSMutableAttributedString(string: "If macOS offers to ", attributes: small)
+            let text = NSMutableAttributedString(string: "Then, if macOS asks: ", attributes: small)
             text.append(NSAttributedString(string: "Quit & Reopen", attributes: smallBold))
-            text.append(NSAttributedString(string: ", say yes. Memoreei will tell you what macOS asks next.", attributes: small))
             return text
         }())
 
@@ -90,7 +82,6 @@ final class OnboardingWindow: NSWindowController, NSWindowDelegate {
         laterButton.target = self
         laterButton.action = #selector(notNow)
         laterButton.bezelStyle = .rounded
-        let later = laterButton
         continueButton.target = self
         continueButton.action = #selector(finish)
         continueButton.bezelStyle = .rounded
@@ -98,16 +89,15 @@ final class OnboardingWindow: NSWindowController, NSWindowDelegate {
         continueButton.isHidden = true
 
         statusLabel.font = .systemFont(ofSize: 13)
-        let footer = NSStackView(views: [waitingDots, statusLabel, NSView(), later, openButton, continueButton])
+        let footer = NSStackView(views: [waitingDots, statusLabel, NSView(), laterButton, openButton, continueButton])
         footer.spacing = 8
-        footer.setCustomSpacing(12, after: later)
+        footer.setCustomSpacing(12, after: laterButton)
 
-        let stack = NSStackView(views: [title, intro, stepsRow, note, footer])
+        let stack = NSStackView(views: [title, row, note, footer])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 20
-        stack.setCustomSpacing(6, after: title)
-        stack.edgeInsets = NSEdgeInsets(top: 16, left: 32, bottom: 24, right: 32)
+        stack.distribution = .equalSpacing
+        stack.edgeInsets = NSEdgeInsets(top: 18, left: 32, bottom: 22, right: 32)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
         let content = window!.contentView!
@@ -117,44 +107,42 @@ final class OnboardingWindow: NSWindowController, NSWindowDelegate {
             stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             stack.topAnchor.constraint(equalTo: content.topAnchor),
             stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            intro.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -64),
-            stepsRow.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -64),
+            row.centerXAnchor.constraint(equalTo: stack.centerXAnchor),
             note.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -64),
             footer.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -64),
-            iconBox.widthAnchor.constraint(equalToConstant: 148),
+            dragTile.widthAnchor.constraint(equalToConstant: 148),
             icon.widthAnchor.constraint(equalToConstant: 88),
             icon.heightAnchor.constraint(equalToConstant: 88),
         ])
         waiting()
     }
 
-    private let body: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 15), .foregroundColor: NSColor.labelColor]
     private let small: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor]
     private let smallBold: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13, weight: .bold), .foregroundColor: NSColor.labelColor]
 
-    private func bold(_ before: String, _ strong: String, _ after: String) -> NSAttributedString {
-        let text = NSMutableAttributedString(string: before, attributes: body)
-        text.append(NSAttributedString(string: strong, attributes: body.merging([.font: NSFont.systemFont(ofSize: 15, weight: .bold)]) { $1 }))
-        text.append(NSAttributedString(string: after, attributes: body))
-        return text
-    }
-
-    private func step(_ n: Int, _ text: NSAttributedString) -> NSView {
-        let field = NSTextField(labelWithAttributedString: text)
-        field.lineBreakMode = .byWordWrapping
-        field.maximumNumberOfLines = 0
-        field.preferredMaxLayoutWidth = 400
-        let row = NSStackView(views: [NumberBadge(n), field])
-        row.alignment = .top
-        row.spacing = 12
-        return row
-    }
-
-    private func label(_ text: String, size: CGFloat, color: NSColor) -> NSTextField {
-        let field = NSTextField(wrappingLabelWithString: text)
-        field.font = .systemFont(ofSize: size)
-        field.textColor = color
+    private func caption(_ text: String) -> NSTextField {
+        let field = NSTextField(labelWithString: text)
+        field.font = .systemFont(ofSize: 13)
+        field.textColor = .secondaryLabelColor
+        field.alignment = .center
         return field
+    }
+
+    /// A step: what it looks like, and a word or two.
+    private func tile(_ picture: NSView, _ text: String) -> NSView {
+        let tile = NSStackView(views: [picture, caption(text)])
+        tile.orientation = .vertical
+        tile.alignment = .centerX
+        tile.spacing = 8
+        tile.widthAnchor.constraint(equalToConstant: 120).isActive = true
+        return tile
+    }
+
+    private func arrow() -> NSView {
+        let view = NSImageView(image: NSImage(systemSymbolName: "arrow.right", accessibilityDescription: "then")!
+            .withSymbolConfiguration(.init(pointSize: 20, weight: .semibold))!)
+        view.contentTintColor = .tertiaryLabelColor
+        return view
     }
 
     private func waiting() {
@@ -179,6 +167,7 @@ final class OnboardingWindow: NSWindowController, NSWindowDelegate {
         // macOS is about to quit this app ("Quit & Reopen"), most likely: the reopened
         // copy finishes setup if this one doesn't get the chance.
         UserDefaults.standard.set(true, forKey: AppDelegate.accessJustGranted)
+        UserDefaults.standard.synchronize()  // macOS may quit this app any moment now
         Log.app("Full Disk Access granted")
         waitingDots.isHidden = true
         statusLabel.textColor = Brand.teal
@@ -279,25 +268,51 @@ final class DraggableAppIcon: NSImageView, NSDraggingSource {
     override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
 }
 
-/// A step's number: cream on a teal circle.
-final class NumberBadge: NSView {
-    private let n: Int
-    init(_ n: Int) {
-        self.n = n
-        super.init(frame: NSRect(x: 0, y: 0, width: 24, height: 24))
-        translatesAutoresizingMaskIntoConstraints = false
-        widthAnchor.constraint(equalToConstant: 24).isActive = true
-        heightAnchor.constraint(equalToConstant: 24).isActive = true
+/// The things the user will see in System Settings, drawn to look like them: the
+/// setup window shows these rather than describing them.
+enum Picture {
+    static let size: CGFloat = 72
+
+    /// macOS's own gold padlock, as on System Preferences' lock button.
+    static func lock() -> NSView {
+        let path = "/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/LockedIcon.icns"
+        if let image = NSImage(contentsOfFile: path) { return sized(NSImageView(image: image)) }
+        return symbol("lock.fill", NSColor(srgbRed: 0.85, green: 0.65, blue: 0.13, alpha: 1))
     }
-    required init?(coder: NSCoder) { fatalError() }
-    override func draw(_ dirtyRect: NSRect) {
-        Brand.teal.setFill()
-        NSBezierPath(ovalIn: bounds).fill()
-        let text = NSAttributedString(string: "\(n)", attributes: [
-            .font: NSFont.systemFont(ofSize: 13, weight: .bold), .foregroundColor: Brand.cream,
-        ])
-        let size = text.size()
-        text.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2))
+
+    /// A ticked checkbox in the accent colour, as in System Preferences' list.
+    static func checkbox() -> NSView { symbol("checkmark.square.fill", .controlAccentColor) }
+
+    /// The network, for the firewall's question.
+    static func network() -> NSView { symbol("network", Brand.teal) }
+
+    /// A switch, on, as in System Settings' list.
+    static func switchOn() -> NSView { sized(SwitchOn()) }
+
+    private static func symbol(_ name: String, _ tint: NSColor) -> NSView {
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)!
+            .withSymbolConfiguration(.init(pointSize: size * 0.75, weight: .regular))!
+        let view = NSImageView(image: image)
+        view.contentTintColor = tint
+        return sized(view)
+    }
+
+    private static func sized(_ view: NSView) -> NSView {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        view.widthAnchor.constraint(equalToConstant: size).isActive = true
+        view.heightAnchor.constraint(equalToConstant: size).isActive = true
+        return view
+    }
+
+    /// The switch itself: accent capsule, white knob on the right.
+    private final class SwitchOn: NSView {
+        override func draw(_ dirtyRect: NSRect) {
+            let track = NSRect(x: 4, y: bounds.midY - 16, width: bounds.width - 8, height: 32)
+            NSColor.controlAccentColor.setFill()
+            NSBezierPath(roundedRect: track, xRadius: 16, yRadius: 16).fill()
+            NSColor.white.setFill()
+            NSBezierPath(ovalIn: NSRect(x: track.maxX - 30, y: track.minY + 2, width: 28, height: 28)).fill()
+        }
     }
 }
 

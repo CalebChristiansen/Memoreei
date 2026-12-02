@@ -4,6 +4,8 @@ import AppKit
 /// rather than loaded: NSImage reads SVG only from macOS 13. assets/menubar-template.svg
 /// is the same shape, and the source of truth for it.
 enum Brand {
+    /// Every setup window is this size, so one step replaces the last without a jump.
+    static let setupWindowSize = NSSize(width: 672, height: 360)
     static let teal = NSColor(srgbRed: 0x17 / 255, green: 0x70 / 255, blue: 0x6A / 255, alpha: 1)
     static let amber = NSColor(srgbRed: 0xF2 / 255, green: 0xA3 / 255, blue: 0x3A / 255, alpha: 1)
     static let deepTeal = NSColor(srgbRed: 0x0E / 255, green: 0x3B / 255, blue: 0x38 / 255, alpha: 1)

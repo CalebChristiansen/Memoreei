@@ -82,9 +82,9 @@ final class FirewallWindow: NSWindowController, NSWindowDelegate {
         self.onContinue = onContinue
         self.onDone = onDone
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 210),
+            contentRect: NSRect(origin: .zero, size: Brand.setupWindowSize),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.title = "Memoreei"
+        window.title = "Welcome to Memoreei"
         window.backgroundColor = Brand.surface
         super.init(window: window)
         window.delegate = self
@@ -96,13 +96,19 @@ final class FirewallWindow: NSWindowController, NSWindowDelegate {
     required init?(coder: NSCoder) { fatalError() }
 
     private func build() {
-        let title = NSTextField(labelWithString: "One more question from macOS")
-        title.font = .systemFont(ofSize: 20, weight: .bold)
-        let body = NSTextField(wrappingLabelWithString:
-            "Next, macOS asks whether \u{201C}Memoreei Server\u{201D} may accept incoming network " +
-            "connections. Click Allow so your other devices and agents can reach Memoreei. " +
-            "This Mac and Memoreei Cloud work either way.")
-        body.font = .systemFont(ofSize: 14)
+        let title = NSTextField(labelWithString: "Let your agents reach Memoreei")
+        title.font = .systemFont(ofSize: 24, weight: .bold)
+
+        // What macOS's question will look like, and the button to click.
+        let ask = NSTextField(labelWithString: "macOS asks next. Click")
+        ask.font = .systemFont(ofSize: 17)
+        let allow = PictureButton(title: "Allow")
+        let row = NSStackView(views: [Picture.network(), ask, allow])
+        row.alignment = .centerY
+        row.spacing = 14
+        let aside = NSTextField(labelWithString: "Memoreei Cloud works either way.")
+        aside.font = .systemFont(ofSize: 13)
+        aside.textColor = .secondaryLabelColor
 
         continueButton.target = self
         continueButton.action = #selector(continueClicked)
@@ -115,11 +121,11 @@ final class FirewallWindow: NSWindowController, NSWindowDelegate {
         let footer = NSStackView(views: [waitingDots, statusLabel, NSView(), continueButton])
         footer.spacing = 8
 
-        let stack = NSStackView(views: [title, body, footer])
+        let stack = NSStackView(views: [title, row, aside, footer])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 14
-        stack.edgeInsets = NSEdgeInsets(top: 16, left: 28, bottom: 20, right: 28)
+        stack.distribution = .equalSpacing
+        stack.edgeInsets = NSEdgeInsets(top: 18, left: 32, bottom: 22, right: 32)
         stack.translatesAutoresizingMaskIntoConstraints = false
         let content = window!.contentView!
         content.addSubview(stack)
@@ -128,8 +134,9 @@ final class FirewallWindow: NSWindowController, NSWindowDelegate {
             stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             stack.topAnchor.constraint(equalTo: content.topAnchor),
             stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            body.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -56),
-            footer.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -56),
+            row.centerXAnchor.constraint(equalTo: stack.centerXAnchor),
+            aside.centerXAnchor.constraint(equalTo: stack.centerXAnchor),
+            footer.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -64),
         ])
     }
 
@@ -206,4 +213,16 @@ final class FirewallWindow: NSWindowController, NSWindowDelegate {
         proceed()
         finish()
     }
+}
+
+/// A picture of a button: looks like one, does nothing.
+final class PictureButton: NSButton {
+    convenience init(title: String) {
+        self.init(frame: .zero)
+        self.title = title
+        bezelStyle = .rounded
+        controlSize = .large
+        refusesFirstResponder = true
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

@@ -54,7 +54,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Granted, then quit by macOS's "Quit & Reopen" before setup could finish: this
         // copy, reopened, finishes it.
         let justGranted = !needsAccess && UserDefaults.standard.bool(forKey: Self.accessJustGranted)
-        UserDefaults.standard.removeObject(forKey: Self.accessJustGranted)
         server.loopbackOnly = needsAccess || needsIntroducing
         server.start()
         updates.start()
@@ -228,7 +227,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let window = OnboardingWindow { [weak self] granted in
             guard let self = self else { return }
             self.onboarding = nil
-            UserDefaults.standard.removeObject(forKey: Self.accessJustGranted)
+            // Closed because the app is quitting (macOS's "Quit & Reopen"): the reopened
+            // copy carries on from here, so leave its marker be.
+            guard !self.quitting else { return }
+            Log.app("setup window done (\(granted ? "access granted" : "without access"))")
             self.refreshMenu()
             self.afterAccess(granted: granted)
         }
@@ -236,9 +238,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         window.show()
     }
 
-    /// Set by the setup window the moment access lands, cleared once setup carries on: if
-    /// it's still set at the next start, macOS quit this app in between.
+    /// Set by the setup window the moment access lands, cleared once finishOnboarding runs:
+    /// if it's still set at the next start, macOS quit this app in between.
     static let accessJustGranted = "accessJustGranted"
+    private var quitting = false
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        quitting = true
+        return .terminateNow
+    }
 
     /// The Full Disk Access step is over, granted or skipped. A grant turns Start at Login
     /// on by default, which hands over to launchd's copy: that copy starts afresh and does
@@ -284,6 +292,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// After the grant: Start at Login goes on by default (handing over to launchd, whose
     /// copy opens the dashboard), unless the user has already chosen.
     private func finishOnboarding() {
+        UserDefaults.standard.removeObject(forKey: Self.accessJustGranted)
         if !UserDefaults.standard.bool(forKey: Self.startAtLoginDecided) {
             UserDefaults.standard.set(true, forKey: Self.startAtLoginDecided)
             if !LaunchAgent.isInstalled {
