@@ -59,7 +59,7 @@ final class OnboardingWindow: NSWindowController, NSWindowDelegate {
         if settings == "System Preferences" { steps.append((Picture.lock(), "Unlock \(settings)")) }
         steps.append((dragBox, "Drag Memoreei into the list"))
         steps.append(settings == "System Preferences"
-            ? (Picture.checkbox(), "Tick its box") : (Picture.switchOn(), "Switch it on"))
+            ? (Picture.checkbox(), "Tick the Memoreei box") : (Picture.switchOn(), "Switch Memoreei on"))
         let row = NSStackView(views: steps.enumerated().map { tile($0.element.0, $0.offset + 1, $0.element.1) })
         row.alignment = .top
         row.distribution = .fillEqually
