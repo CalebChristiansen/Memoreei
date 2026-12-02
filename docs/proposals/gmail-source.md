@@ -254,7 +254,7 @@ weights: Annotated[dict[str, float] | None, Field(
                 "('email'), an account ('email:<address>') or one source; the most "
                 "specific key wins. 'bulk' weighs newsletters and other bulk mail. "
                 "1 is normal, 0 leaves it out, up to 2. Defaults: email 0.9, "
-                "everything else 1. Example: {'email': 1} ranks mail like chats.")] = None
+                "bulk 0.75, everything else 1. Example: {'email': 1} ranks mail like chats.")] = None
 ```
 
 **How weights work:**
@@ -267,7 +267,8 @@ weights: Annotated[dict[str, float] | None, Field(
   keyword and meaning scores about the same as a chat message that ranks about eighth
   by both. It still comes first when nothing else matches well.
 - **`bulk`** applies to messages marked `"bulk": true`, multiplied with their source's
-  weight. Its default is open decision C.
+  weight. Its default is **0.75**, so bulk mail ranks at about 0.68 overall (Caleb,
+  2026-12-02, choosing "Lower (0.75)").
 - **0 leaves the source out.** It joins the search filter before ranking, so it takes no
   candidate slots.
 - **The result shows what was used.** `weights_applied` lists the weights in force, so
@@ -314,9 +315,7 @@ included.
 - **A. The direction.** Mail app files on desktops, an App Password over IMAP elsewhere,
   and no Memoreei Google client. Is that it?
 - **B. Linux mail apps.** Thunderbird only at first, or Evolution as well?
-- **C. The `bulk` weight's default.** Email is 0.9. Should bulk mail be the same
-  (`bulk` 1, so 0.9 overall), lower still (`bulk` 0.75, so about 0.68), or left out
-  (`bulk` 0) unless a request asks for it?
+- **C. The `bulk` weight's default.** Decided: 0.75.
 - **D. Removing an account.** Keep its mail (today's behaviour) with a "delete too" box,
   or delete by default?
 - **E. Which accounts.** Only the ones the user ticks (recommended), or every account
