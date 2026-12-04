@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import textwrap
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, AsyncIterator, Optional
 
@@ -380,7 +381,7 @@ def search(
         for i, r in enumerate(found["results"], 1):
             mark = f"  [{r['mark']}]" if r.get("mark") else ""
             typer.echo(f"\n[{i}] {r['date']}  {r['chat']} ({r['platform']}){mark}")
-            typer.echo(f"    {r['content'][:200]}")
+            typer.echo(textwrap.indent(r['content'][:200], "    "))
 
     asyncio.run(_run())
 
@@ -1149,8 +1150,12 @@ def mail_list(ctx: typer.Context) -> None:
             typer.echo(f"      ✗ {a.last_error}")
     for f in found:
         if f.location not in by_location:
-            typer.echo(f"  · {f.address:32} {f.provider} in Apple Mail, {f.files} messages so far. "
+            typer.echo(f"  · {f.address:32} {f.provider} in Apple Mail, {_messages(f.files)} so far. "
                        f"`memoreei mail add {f.address}` to read it.")
+
+
+def _messages(n: int) -> str:
+    return f"{n} message" + ("" if n == 1 else "s")
 
 
 @mail_app.command(name="add")
@@ -1196,7 +1201,7 @@ def mail_remove(
 
     deleted = asyncio.run(_run())
     typer.echo(f"  ✓ No longer reading {found.name}"
-               + (f"; deleted its {deleted} messages." if delete_mail else ". Its mail stays searchable."))
+               + (f"; deleted its {_messages(deleted)}." if delete_mail else ". Its mail stays searchable."))
 
 
 @mail_app.command(name="set")
@@ -1227,7 +1232,9 @@ def mail_set(
                 if bulk:
                     said.append("bulk mail is stored from the next sync")
                 else:
-                    said.append(f"bulk mail is left out; deleted {await delete_bulk(db, found)} kept before")
+                    deleted = await delete_bulk(db, found)
+                    said.append(f"bulk mail is left out; deleted the {_messages(deleted)} kept before"
+                                if deleted else "bulk mail is left out")
             if drafts is not None and drafts != found.include_drafts:
                 changes["include_drafts"] = int(drafts)
                 said.append("drafts are " + ("stored from the next sync" if drafts else "left out from now on"))

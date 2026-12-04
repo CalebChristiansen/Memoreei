@@ -10,8 +10,8 @@ from memoreei.storage.database import Database
 from memoreei.storage.models import MemoryItem
 from memoreei.tools.memory_tools import MemoryTools
 
-MAIL = "email:sam@example.com:INBOX"
-WORK = "email:sam@work.example:INBOX"
+MAIL = "email:darunia@example.com:INBOX"
+WORK = "email:darunia.work@example.com:INBOX"
 CHAT = "imessage:+12025550142"
 
 
@@ -31,7 +31,7 @@ class WordEmbedder:
 def item(source: str, text: str, when: int, **meta) -> MemoryItem:
     return MemoryItem(
         id=str(ULID()), source=source, source_id=f"{source}:{ULID()}", content=text,
-        summary=None, participants=["Sam"], ts=when, ingested_at=when, metadata=meta,
+        summary=None, participants=["Darunia"], ts=when, ingested_at=when, metadata=meta,
         embedding=WordEmbedder()._embed(text),
     )
 
@@ -59,29 +59,29 @@ def sources(out: dict) -> list[str]:
 
 def test_defaults_rank_email_and_bulk_lower():
     w = Weights()
-    assert w.applied() == {"bulk": 0.75, "email": 0.9}
+    assert w.applied() == {"bulk": 0.75, "email": 0.95}
     assert w.of(CHAT, {}) == 1.0
-    assert w.of(MAIL, {}) == pytest.approx(0.9)
-    assert w.of(MAIL, {"bulk": True}) == pytest.approx(0.9 * 0.75)
+    assert w.of(MAIL, {}) == pytest.approx(0.95)
+    assert w.of(MAIL, {"bulk": True}) == pytest.approx(0.95 * 0.75)
     assert w.left_out() == set()
 
 
 def test_request_replaces_only_the_keys_it_names():
     w = Weights({"email": 1.2})
     assert w.applied() == {"bulk": 0.75, "email": 1.2}
-    assert DEFAULTS["email"] == 0.9  # a request never changes the defaults
+    assert DEFAULTS["email"] == 0.95  # a request never changes the defaults
 
 
 def test_most_specific_key_wins():
-    w = Weights({"email:sam@work.example": 0.5, "Email": 1.0})
+    w = Weights({"email:darunia.work@example.com": 0.5, "Email": 1.0})
     assert w.of(WORK, {}) == 0.5
     assert w.of(MAIL, {}) == 1.0  # "Email" is the kind, folded to lower case
     assert w.of("emailish:x", {}) == 1.0  # a prefix matches at ":" only
 
 
 def test_zero_leaves_out():
-    w = Weights({"email:sam@work.example": 0, "bulk": 0})
-    assert w.left_out() == {"email:sam@work.example"}
+    w = Weights({"email:darunia.work@example.com": 0, "bulk": 0})
+    assert w.left_out() == {"email:darunia.work@example.com"}
     assert w.drops_bulk
 
 
@@ -103,8 +103,8 @@ def test_filter_left_out_sql():
 async def test_default_search_ranks_chats_above_equal_mail(tools):
     out = await tools.search_memoreei("pizza party")
     assert sources(out)[0] == CHAT
-    assert out["weights_applied"] == {"bulk": 0.75, "email": 0.9}
-    # bulk mail comes last: 0.9 × 0.75
+    assert out["weights_applied"] == {"bulk": 0.75, "email": 0.95}
+    # bulk mail comes last: 0.95 × 0.75
     assert out["results"][-1]["source"] == MAIL and "coupons" in out["results"][-1]["content"]
 
 
@@ -115,7 +115,7 @@ async def test_request_can_rank_mail_higher(tools):
 
 
 async def test_one_account_left_out(tools):
-    out = await tools.search_memoreei("pizza party", weights={"email:sam@work.example": 0})
+    out = await tools.search_memoreei("pizza party", weights={"email:darunia.work@example.com": 0})
     assert WORK not in sources(out)
     assert MAIL in sources(out) and CHAT in sources(out)
 

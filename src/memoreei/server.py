@@ -187,7 +187,7 @@ async def search_memoreei(
                     "('email'), an account or chat ('email:<address>') or one source; the "
                     "most specific key wins. 'bulk' is newsletters and other bulk mail, on "
                     "top of its source's weight. 1 is normal, 0 leaves it out, up to 2. "
-                    "Defaults: email 0.9, bulk 0.75, everything else 1. Example: "
+                    "Defaults: email 0.95, bulk 0.75, everything else 1. Example: "
                     "{'email': 1, 'bulk': 1} ranks mail like chats.")] = None,
 ) -> SearchResult:
     """Search the owner's messages by meaning and by keyword, best match first.

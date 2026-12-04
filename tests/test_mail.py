@@ -14,8 +14,8 @@ from memoreei.connectors.mail.sync import delete_bulk, sync_mail
 from memoreei.storage.database import Database
 from memoreei.tools.memory_tools import MemoryTools
 
-OWNER = "owner@example.com"
-FRIEND = "Robin Example <robin@example.org>"
+OWNER = "zezima@example.com"
+FRIEND = "Hans <hans@example.com>"
 UUID = "0A1B2C3D-0000-4000-8000-00000000ABCD"
 LOCAL = "11111111-2222-4333-8444-555555555555"  # "On My Mac": no address
 
@@ -42,8 +42,8 @@ def mail(subject: str, body: str, *, frm: str = FRIEND, to: str = OWNER, mid: st
     return (head + extra + f"Content-Type: {ctype}; charset=utf-8\n\n{body}\n").encode()
 
 
-ATTACHED = (b"From: Robin Example <robin@example.org>\nTo: owner@example.com\nSubject: Invoice\n"
-            b"Date: Wed, 04 Mar 2026 10:00:00 +0000\nMessage-ID: <m7@example.org>\n"
+ATTACHED = (b"From: Hans <hans@example.com>\nTo: zezima@example.com\nSubject: Invoice\n"
+            b"Date: Wed, 04 Mar 2026 10:00:00 +0000\nMessage-ID: <m7@example.com>\n"
             b"MIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=XX\n\n"
             b"--XX\nContent-Type: text/plain\n\nThe invoice is attached.\n"
             b"--XX\nContent-Type: application/pdf\nContent-Disposition: attachment; filename=\"invoice.pdf\"\n"
@@ -62,25 +62,25 @@ def make_store(home: Path) -> Path:
     acct = v / UUID
     all_mail = acct / "[Gmail].mbox" / "All Mail.mbox" / "G" / "Data" / "1" / "Messages"
     inbox = acct / "INBOX.mbox" / "G" / "Data" / "Messages"
-    write_emlx(all_mail / "101.emlx", mail("Lunch plans", "Pizza on Friday?", mid="<m1@example.org>"),
+    write_emlx(all_mail / "101.emlx", mail("Lunch plans", "Pizza on Friday?", mid="<m1@example.com>"),
                **{"conversation-id": 7, "remote-id": 101})
     write_emlx(all_mail / "102.emlx", mail(
-        "Re: Lunch plans", "Yes, pizza works.\n\nOn Tue, 3 Mar 2026 at 09:14, Robin wrote:\n> Pizza on Friday?",
-        frm=f"Owner <{OWNER}>", to=FRIEND, mid="<m2@example.com>",
-        extra="In-Reply-To: <m1@example.org>\nReferences: <m1@example.org>\n",
+        "Re: Lunch plans", "Yes, pizza works.\n\nOn Tue, 3 Mar 2026 at 09:14, Hans wrote:\n> Pizza on Friday?",
+        frm=f"Zezima <{OWNER}>", to=FRIEND, mid="<m2@example.com>",
+        extra="In-Reply-To: <m1@example.com>\nReferences: <m1@example.com>\n",
         date="Tue, 03 Mar 2026 10:00:00 +0000"), **{"conversation-id": 7})
-    write_emlx(all_mail / "103.emlx", mail("Big sale", "Coupon inside, pizza half price", mid="<m3@shop.example>",
-                                           frm="Shop <news@shop.example>",
-                                           extra="List-Unsubscribe: <mailto:unsub@shop.example>\n"),
+    write_emlx(all_mail / "103.emlx", mail("Big sale", "Coupon inside, pizza half price", mid="<m3@example.com>",
+                                           frm="Grand Exchange <news@example.com>",
+                                           extra="List-Unsubscribe: <mailto:unsubscribe@example.com>\n"),
                **{"conversation-id": 9})
     write_emlx(all_mail / "107.partial.emlx", ATTACHED, **{"conversation-id": 11})
     write_emlx(all_mail / "108.emlx", mail("Concert", "<p>Tickets for the <b>concert</b></p>",
-                                           mid="<m8@example.org>", ctype="text/html"),
+                                           mid="<m8@example.com>", ctype="text/html"),
                **{"conversation-id": 12})
-    write_emlx(inbox / "201.emlx", mail("Lunch plans", "Pizza on Friday?", mid="<m1@example.org>"),
+    write_emlx(inbox / "201.emlx", mail("Lunch plans", "Pizza on Friday?", mid="<m1@example.com>"),
                **{"conversation-id": 7})  # the same message, kept twice by Mail
     write_emlx(acct / "[Gmail].mbox" / "Spam.mbox" / "Messages" / "301.emlx",
-               mail("You won", "garden prize", mid="<spam@x.example>"))
+               mail("You won", "garden prize", mid="<spam@example.com>"))
     write_emlx(acct / "[Gmail].mbox" / "Drafts.mbox" / "Messages" / "401.emlx",
                mail("Draft", "garden plans", frm=OWNER, to=FRIEND, mid="<d1@example.com>"))
     (v / LOCAL / "Notes.mbox").mkdir(parents=True)
@@ -94,7 +94,7 @@ def make_store(home: Path) -> Path:
                                ZACCOUNTTYPE INTEGER, ZPARENTACCOUNT INTEGER);
         INSERT INTO ZACCOUNTTYPE VALUES (1, 'com.apple.account.Google'), (2, 'com.apple.account.IMAP'),
                                         (3, 'com.apple.account.OnMyDevice');
-        INSERT INTO ZACCOUNT VALUES (1, 'PARENT', 'Owner@Example.com', 1, NULL);
+        INSERT INTO ZACCOUNT VALUES (1, 'PARENT', 'Zezima@Example.com', 1, NULL);
     """)
     con.execute("INSERT INTO ZACCOUNT VALUES (2, ?, NULL, 2, 1)", (UUID,))
     con.execute("INSERT INTO ZACCOUNT VALUES (3, ?, NULL, 3, NULL)", (LOCAL,))
@@ -129,22 +129,22 @@ async def added(db: Database, **settings) -> store.Account:
 # --- one message ------------------------------------------------------------------------
 
 def test_a_reply_keeps_only_what_it_says():
-    assert cut_quoted("Yes.\n\nOn Tue, 3 Mar 2026, Robin wrote:\n> Pizza?") == "Yes."
+    assert cut_quoted("Yes.\n\nOn Tue, 3 Mar 2026, Hans wrote:\n> Pizza?") == "Yes."
     assert cut_quoted("Sounds good\n> old line\nThanks") == "Sounds good\nThanks"
 
 
 def test_a_forward_keeps_what_it_forwards():
-    text = "FYI\n\n---------- Forwarded message ---------\nFrom: Robin <r@example.org>\nDate: Mon\n\nThe plan"
+    text = "FYI\n\n---------- Forwarded message ---------\nFrom: Hans <hans@example.com>\nDate: Mon\n\nThe plan"
     assert "The plan" in cut_quoted(text)
 
 
 def test_parse_reads_html_attachments_and_bulk():
-    html = parse(mail("Concert", "<p>Tickets for the <b>concert</b></p>", mid="<h@x>", ctype="text/html"))
+    html = parse(mail("Concert", "<p>Tickets for the <b>concert</b></p>", mid="<h@example.com>", ctype="text/html"))
     assert html.body == "Tickets for the concert"
     attached = parse(ATTACHED)
     assert attached.attachments == [{"name": "invoice.pdf", "type": "application/pdf", "size": 9}]
     assert attached.body == "The invoice is attached."
-    bulk = parse(mail("Sale", "x", mid="<b@x>", extra="List-Unsubscribe: <mailto:u@x>\n"))
+    bulk = parse(mail("Sale", "x", mid="<b@example.com>", extra="List-Unsubscribe: <mailto:u@example.com>\n"))
     assert bulk.bulk and not attached.bulk
 
 
@@ -188,7 +188,7 @@ async def test_sync_stores_each_message_once_by_thread(db, home):
     assert reply["sender"] == "me" and reply["chat"] == "Lunch plans" and reply["platform"] == "email"
     assert "> Pizza on Friday?" not in reply["content"]
     thread = (await tools.get_context(reply["id"]))["messages"]
-    assert [m["sender"] for m in thread] == ["Robin Example", "me"]
+    assert [m["sender"] for m in thread] == ["Hans", "me"]
 
     again = await sync_mail(db, WordEmbedder(), home)
     assert again["synced"] == 0

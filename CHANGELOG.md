@@ -23,7 +23,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Disk Access, which Memoreei.app has.
 
 ### Changed
-- **Email ranks a little below chats by default** (weight 0.9), and mail marked as bulk
+- **Email ranks a little below chats by default** (weight 0.95), and mail marked as bulk
   lower still (0.75 on top). An email that is the best match still comes first when
   nothing else matches as well. `{"email": 1, "bulk": 1}` restores the old order.
 - **Results call email "Email"**, not "Gmail": accounts from any provider share the

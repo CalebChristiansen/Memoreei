@@ -529,7 +529,7 @@ as a name that fits several people or why nothing came back.
 `{"email": 1}` ranks mail like chats, `{"email:you@example.com": 0}` leaves one account
 out. A key is a kind of source, an account or chat, or one source, and the most specific
 one wins; `bulk` is newsletters and other bulk mail, on top of its source's weight. 1 is
-normal, 0 leaves it out, 2 is the most. By default email is 0.9 and bulk mail 0.75, so
+normal, 0 leaves it out, 2 is the most. By default email is 0.95 and bulk mail 0.75, so
 mail ranks a little below an equally good chat message. Weights last for one search
 only; nothing is remembered between requests. The result's `weights_applied` lists
 what was used.

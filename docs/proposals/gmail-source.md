@@ -271,7 +271,7 @@ weights: Annotated[dict[str, float] | None, Field(
     description="Rank kinds of source up or down for this search only. Keys are a kind "
                 "('email'), an account ('email:<address>') or one source; the most "
                 "specific key wins. 'bulk' weighs newsletters and other bulk mail. "
-                "1 is normal, 0 leaves it out, up to 2. Defaults: email 0.9, "
+                "1 is normal, 0 leaves it out, up to 2. Defaults: email 0.95, "
                 "bulk 0.75, everything else 1. Example: {'email': 1} ranks mail like chats.")] = None
 ```
 
@@ -281,16 +281,19 @@ weights: Annotated[dict[str, float] | None, Field(
   `search/hybrid.py`). Keys the request leaves out keep memoreei's defaults.
 - **The defaults** are memoreei's code constants, written in the tool's description so
   the agent can see them. Nothing the owner sets changes them.
-- **Email defaults to 0.9.** With RRF's k=60, an email that is the best match by both
-  keyword and meaning scores about the same as a chat message that ranks about eighth
-  by both. It still comes first when nothing else matches well.
+- **Email defaults to 0.95.** With RRF's k=60, an email that is the best match by both
+  keyword and meaning scores about the same as a chat message that ranks about fourth
+  by both. It still comes first when nothing else matches well. It was 0.9 at first, but
+  on the Mac's test install that moved two well-matched emails from 3rd and 4th to 9th
+  and 10th among sample chats, about six places; 0.95 moves them about three (Caleb,
+  2026-12-03, choosing "Soften to 0.95").
 - **`bulk`** applies to messages marked `"bulk": true`, multiplied with their source's
-  weight. Its default is **0.75**, so bulk mail ranks at about 0.68 overall (Caleb,
+  weight. Its default is **0.75**, so bulk mail ranks at about 0.71 overall (Caleb,
   2026-12-02, choosing "Lower (0.75)").
 - **0 leaves the source out.** It joins the search filter before ranking, so it takes no
   candidate slots.
 - **The result shows what was used.** `weights_applied` lists the weights in force, so
-  an agent that sees mail at 0.9 can ask again with `{'email': 1}`.
+  an agent that sees mail at 0.95 can ask again with `{'email': 1}`.
 
 ### Settings: what gets stored, per email account
 

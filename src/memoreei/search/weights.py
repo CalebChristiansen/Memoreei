@@ -5,7 +5,7 @@ owner doesn't, and nothing is remembered between requests. Keys not in a request
 DEFAULTS. A weight multiplies a result's fused score:
 
     1    normal (everything not listed)
-    0.9  email, by default: slightly lower than chats
+    0.95 email, by default: slightly lower than chats
     0    left out of the search altogether
 
 A key is a kind of source ("email"), an account or chat prefix ("email:you@example.com")
@@ -21,8 +21,8 @@ from typing import Any
 
 BULK = "bulk"
 MAX_WEIGHT = 2.0
-# Email a little below chats; bulk mail lower still (0.9 × 0.75 overall).
-DEFAULTS: dict[str, float] = {"email": 0.9, BULK: 0.75}
+# Email a little below chats; bulk mail lower still (0.95 × 0.75 overall).
+DEFAULTS: dict[str, float] = {"email": 0.95, BULK: 0.75}
 
 
 class Weights:
