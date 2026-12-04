@@ -66,7 +66,8 @@ async def _row(db: Any, account: Any) -> dict[str, Any]:
     from memoreei.server import _sync_manager
 
     reading = account.id in PROGRESS
-    waiting = not reading and account.last_synced_at is None and not account.last_error         and (_sync_manager.running or _sync_manager.again)
+    waiting = (not reading and account.last_synced_at is None and not account.last_error
+               and (_sync_manager.running or _sync_manager.again))
     return {"a": account, "held": await held_count(db, account), "reading": reading, "waiting": waiting}
 
 
