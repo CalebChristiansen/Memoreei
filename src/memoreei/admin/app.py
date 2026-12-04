@@ -689,11 +689,14 @@ async def key_revoke(request: Request) -> Response:
 
 
 async def sources_page(request: Request) -> Response:
-    from memoreei.admin.mail import mail_context
+    from memoreei.admin.mail import email_row
     from memoreei.admin.peers import peers_context
 
-    return _page(request, "sources.html", nav="sources", accounts=_accounts(), uploads=_uploads(),
-                 **await mail_context(), **await peers_context())
+    accounts = _accounts()
+    if (email := await email_row()) is not None:
+        accounts.append(email)  # its accounts live in the database, not config.env
+    return _page(request, "sources.html", nav="sources", accounts=accounts, uploads=_uploads(),
+                 **await peers_context())
 
 
 def _enabled_connector(request: Request) -> dict[str, Any] | None:
@@ -839,6 +842,7 @@ def build_admin_app(public_origin: str | None = None) -> Any:
         Route("/keys", key_create, methods=["POST"]),
         Route("/keys/{name}/revoke", key_revoke, methods=["POST"]),
         Route("/sources", sources_page),
+        *mail_routes(),  # /sources/email, before /sources/{key}
         Route("/sources/{key}", source_form),
         Route("/sources/{key}", source_save, methods=["POST"]),
         Route("/sources/{key}/remove", source_remove, methods=["POST"]),
@@ -852,7 +856,6 @@ def build_admin_app(public_origin: str | None = None) -> Any:
         *security_routes(),
         *sso.routes(),
         *peers_routes(),
-        *mail_routes(),
         Mount("/static", StaticFiles(directory=str(HERE / "static")), name="static"),
     ]
     return AdminGuard(Starlette(routes=routes), public_origin=public_origin)

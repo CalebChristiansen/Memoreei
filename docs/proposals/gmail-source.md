@@ -364,11 +364,13 @@ included.
 5. **Dashboard and app.** An Email tile listing the accounts found (tick, name, remove),
    "Add with an App Password", progress, and a staleness warning. Full Disk Access
    status on the Mac, as iMessage has. The Memoreei.app button opens it.
-   - **Done for Apple Mail:** the Email card on the Sources page (and alone at
-     `/admin/email`) lists the accounts read and the ones Mail has, adds one, names it,
-     turns bulk and drafts on or off, and removes it: keeping its mail, or deleting it
-     after a confirm (decision D stays open; keeping is the quiet button). Without Full
-     Disk Access the card says so. Memoreei.app's menu has **Email Accounts…**.
+   - **Done for Apple Mail:** Email is a row in the Sources page's Accounts list, like
+     iMessage, WhatsApp and Signal (Caleb, 2026-12-03: "email should appear like any
+     other app. signal, whatsapp, imessage"). Its page, `/admin/sources/email`, shows
+     Full Disk Access, lists the accounts read and the ones Mail has, adds one, names
+     it, turns bulk and drafts on or off, and removes it: keeping its mail, or deleting
+     it after a confirm (decision D stays open; keeping is the quiet button).
+     Memoreei.app has no menu item of its own for it, as the other apps don't.
    - **Left:** "Add with an App Password", progress, the staleness warning, and
      Thunderbird's accounts in the same list.
 6. **Search.**

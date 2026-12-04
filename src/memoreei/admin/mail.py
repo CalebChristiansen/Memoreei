@@ -1,11 +1,11 @@
-"""The Email card (memoreei.connectors.mail): the accounts memoreei reads, and the ones the
-mail app on this computer has that it could.
+"""Email (memoreei.connectors.mail) on the dashboard: a row in the Sources page's
+Accounts list like iMessage's, and its page at /admin/sources/email with the accounts
+memoreei reads and the ones the mail app on this computer has that it could.
 
 The dashboard's side of `memoreei mail`, step for step, through the same functions. An
 account is added from the mail app's own list, never typed in; removing one keeps its mail
 unless the person asks to delete it too, and leaving bulk mail out asks first when that
-deletes some. The card is on the Sources page, and alone at /admin/email for the Mac
-app's menu.
+deletes some.
 """
 from __future__ import annotations
 
@@ -16,6 +16,14 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 LABEL_MAX = 64
+# As the catalog describes a connector, for the Accounts row and the page's head.
+EMAIL = {
+    "key": "email",
+    "short": "Email",
+    "icon": "E",
+    "blurb": "Reads the mail Apple Mail has already downloaded, for each account you choose. "
+             "Memoreei never signs in to your accounts, and nothing is sent anywhere.",
+}
 
 
 async def _db() -> Any:
@@ -36,6 +44,18 @@ def _found() -> tuple[list[Any], str | None]:
         return found_accounts(), None
     except MailUnavailable as exc:
         return [], str(exc)
+
+
+async def email_row() -> dict[str, Any] | None:
+    """Email's row in the Accounts list: on a Mac, as iMessage is, or wherever accounts
+    have been added already."""
+    from memoreei.admin.app import _on_mac
+    from memoreei.connectors.mail.accounts import list_accounts
+
+    added = await list_accounts(await _db())
+    if not (_on_mac() or added):
+        return None
+    return {**EMAIL, "configured": bool(added)}
 
 
 async def mail_context() -> dict[str, Any]:
@@ -78,7 +98,9 @@ async def _account(request: Request) -> Any:
 
 
 async def email_page(request: Request) -> Response:
-    return _page(request, "email.html", nav="sources", **await mail_context())
+    context = await mail_context()
+    return _page(request, "email.html", nav="sources", c=EMAIL, configured=bool(context["mail_accounts"]),
+                 **context)
 
 
 async def listing(request: Request) -> Response:
@@ -152,13 +174,14 @@ def _messages(n: int) -> str:
 
 
 def routes() -> list:
+    """Listed before /sources/{key}, which would otherwise take /sources/email."""
     from starlette.routing import Route
 
     return [
-        Route("/email", email_page),
-        Route("/email/list", listing),
-        Route("/email/add", add, methods=["POST"]),
-        Route("/email/{id:int}/settings", settings, methods=["POST"]),
-        Route("/email/{id:int}/remove", remove, methods=["POST"]),
-        Route("/email/{id:int}/remove/{how:str}", remove, methods=["POST"]),
+        Route("/sources/email", email_page),
+        Route("/sources/email/list", listing),
+        Route("/sources/email/add", add, methods=["POST"]),
+        Route("/sources/email/{id:int}/settings", settings, methods=["POST"]),
+        Route("/sources/email/{id:int}/remove", remove, methods=["POST"]),
+        Route("/sources/email/{id:int}/remove/{how:str}", remove, methods=["POST"]),
     ]

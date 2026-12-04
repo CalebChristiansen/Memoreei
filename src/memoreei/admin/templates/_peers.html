@@ -30,7 +30,7 @@
           <form hx-post="/admin/memoreeis/{{ r.id }}/what" hx-target="#peers" hx-swap="outerHTML">
             {% for i in r['items'] %}
             <input type="hidden" name="offered" value="{{ i.key }}">
-            <label><input type="checkbox" name="send" value="{{ i.key }}" {% if i.on %}checked{% endif %}> {{ i.label }}</label>
+            <label class="check"><input type="checkbox" name="send" value="{{ i.key }}" {% if i.on %}checked{% endif %}> {{ i.label }}</label>
             {% endfor %}
             <p class="caption">New sources go too, unless you untick them. Unticking one deletes it from {{ r.name }}.</p>
             <button class="small">Save</button>

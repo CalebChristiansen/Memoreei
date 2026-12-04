@@ -1,12 +1,26 @@
 {% extends "base.html" %}
 {% block title %}Email · Memoreei{% endblock %}
+{% block main_class %} class="narrow"{% endblock %}
 {% block main %}
 <a class="back" href="/admin/sources">← Sources</a>
-<div class="page-head">
+<div class="source-head">
+  <span class="tile big {{ 'on' if configured }}" aria-hidden="true">{{ c.icon }}</span>
   <div>
-    <h1>Email</h1>
-    <p>The email accounts Memoreei reads, and the ones it could.</p>
+    <h1>{{ c.short }}</h1>
+    <p>{{ c.blurb }}</p>
   </div>
 </div>
+
+{% if mail_on_mac %}
+<section class="card">
+  <dl class="facts">
+    <dt>Full Disk Access</dt>
+    <dd>{% if not mail_found_error %}<span class="pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Granted</span> Memoreei can read Apple Mail's files.
+    {% else %}<span class="pill warn">Missing</span> Memoreei can't read Apple Mail's files until it's granted.
+    {% if in_app() %}Choose <b>Allow Access to Messages…</b> in the Memoreei menu: the same access covers Mail{% else %}Run <code>memoreei service grant-access</code>{% endif %}.{% endif %}</dd>
+  </dl>
+</section>
+{% endif %}
+
 {% include "_mail.html" %}
 {% endblock %}

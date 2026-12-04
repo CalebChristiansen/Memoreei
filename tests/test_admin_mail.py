@@ -54,9 +54,27 @@ def _account(server) -> store.Account | None:
     return _db(server, lambda db: store.find_account(db, OWNER))
 
 
-def test_sources_offers_apple_mails_accounts(server, mail_home):
+def test_email_is_an_app_in_the_accounts_list(server, mail_home):
     r = signed_in(server).get("/admin/sources")
     assert r.status_code == 200
+    rows = re.findall(r'<span class="name">(\w+)</span>', r.text)
+    assert rows[:2] == ["iMessage", "Email"]  # after the others (WhatsApp, Signal: not on this Mac)
+    assert 'href="/admin/sources/email">Set up' in r.text
+    assert 'id="email"' not in r.text  # the accounts are on Email's own page
+
+
+def test_email_shows_on_linux_only_once_an_account_is_added(server, mail_home, monkeypatch):
+    monkeypatch.setattr("memoreei.admin.app._on_mac", lambda: False)
+    c = signed_in(server)
+    assert "/admin/sources/email" not in c.get("/admin/sources").text
+    _add(server)
+    assert 'href="/admin/sources/email">Change' in c.get("/admin/sources").text
+
+
+def test_emails_page_offers_apple_mails_accounts(server, mail_home):
+    r = signed_in(server).get("/admin/sources/email")
+    assert r.status_code == 200 and "<h1>Email</h1>" in r.text
+    assert "Full Disk Access" in r.text and "Granted" in r.text
     card = r.text[r.text.index('id="email"'):]
     assert OWNER in card and "Gmail in Apple Mail" in card and "6 messages so far" in card
     assert f'name="location" value="{UUID}"' in card and "Read it" in card
@@ -65,7 +83,7 @@ def test_sources_offers_apple_mails_accounts(server, mail_home):
 
 def test_read_an_account_from_the_list(server, mail_home, syncs):
     c = signed_in(server)
-    r = c.post("/admin/email/add", headers=ORIGIN, data={"location": UUID})
+    r = c.post("/admin/sources/email/add", headers=ORIGIN, data={"location": UUID})
     assert r.status_code == 200 and f"Reading {OWNER}" in r.text
     assert "not read yet" in r.text and "Read it" not in r.text
     assert syncs == [1]
@@ -73,13 +91,13 @@ def test_read_an_account_from_the_list(server, mail_home, syncs):
 
 
 def test_only_an_account_the_mail_app_has_can_be_added(server, mail_home, syncs):
-    r = signed_in(server).post("/admin/email/add", headers=ORIGIN, data={"location": "../../etc"})
+    r = signed_in(server).post("/admin/sources/email/add", headers=ORIGIN, data={"location": "../../etc"})
     assert "no longer has that account" in r.text
     assert _account(server) is None and syncs == []
 
 
 def test_adding_needs_the_dashboards_own_page(server, mail_home, syncs):
-    r = signed_in(server).post("/admin/email/add", headers={"Origin": "https://elsewhere.example"},
+    r = signed_in(server).post("/admin/sources/email/add", headers={"Origin": "https://elsewhere.example"},
                                data={"location": UUID})
     assert r.status_code == 403 and _account(server) is None
 
@@ -88,8 +106,8 @@ def test_an_account_shows_its_mail_and_last_error(server, mail_home):
     account = _add(server)
     _sync(server, mail_home)
     _db(server, lambda db: store.update_account(db, account.id, last_error="Apple Mail no longer has it"))
-    r = signed_in(server).get("/admin/email")
-    assert r.status_code == 200 and "<h1>Email</h1>" in r.text
+    r = signed_in(server).get("/admin/sources/email")
+    assert r.status_code == 200 and 'tile big on' in r.text
     assert "Apple Mail · 5 messages · read just now" in r.text
     assert "Apple Mail no longer has it" in r.text
 
@@ -97,14 +115,14 @@ def test_an_account_shows_its_mail_and_last_error(server, mail_home):
 def test_name_and_drafts(server, mail_home):
     account = _add(server)
     c = signed_in(server)
-    r = c.post(f"/admin/email/{account.id}/settings", headers=ORIGIN,
+    r = c.post(f"/admin/sources/email/{account.id}/settings", headers=ORIGIN,
                data={"label": "  Home ", "bulk": "1", "drafts": "1"})
     assert "Home: called Home; drafts are stored from the next sync." in r.text
     assert f"{OWNER} · Apple Mail" in r.text
     changed = _account(server)
     assert changed.label == "Home" and changed.include_drafts and changed.index_bulk
 
-    r = c.post(f"/admin/email/{account.id}/settings", headers=ORIGIN, data={"label": "", "bulk": "1", "drafts": "1"})
+    r = c.post(f"/admin/sources/email/{account.id}/settings", headers=ORIGIN, data={"label": "", "bulk": "1", "drafts": "1"})
     assert f"{OWNER}: called {OWNER}." in r.text and _account(server).label is None
 
 
@@ -112,14 +130,14 @@ def test_leaving_bulk_out_asks_before_deleting_it(server, mail_home):
     account = _add(server)
     _sync(server, mail_home)
     c = signed_in(server)
-    r = c.post(f"/admin/email/{account.id}/settings", headers=ORIGIN, data={"label": "Home"})
+    r = c.post(f"/admin/sources/email/{account.id}/settings", headers=ORIGIN, data={"label": "Home"})
     assert "deletes the 1 newsletter and other bulk message already kept from" in r.text
     assert "Delete them and save" in r.text
     assert _account(server).index_bulk and _account(server).label is None  # nothing yet
 
     form = dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)"', r.text))
     assert form == {"label": "Home", "confirm": "1"}
-    r = c.post(f"/admin/email/{account.id}/settings", headers=ORIGIN, data=form)
+    r = c.post(f"/admin/sources/email/{account.id}/settings", headers=ORIGIN, data=form)
     assert "bulk mail is left out; deleted 1 message." in r.text
     after = _account(server)
     assert not after.index_bulk and after.label == "Home" and not after.include_drafts
@@ -128,14 +146,14 @@ def test_leaving_bulk_out_asks_before_deleting_it(server, mail_home):
 
 def test_leaving_bulk_out_with_none_kept_just_saves(server, mail_home):
     account = _add(server)
-    r = signed_in(server).post(f"/admin/email/{account.id}/settings", headers=ORIGIN, data={"label": ""})
+    r = signed_in(server).post(f"/admin/sources/email/{account.id}/settings", headers=ORIGIN, data={"label": ""})
     assert "bulk mail is left out." in r.text and not _account(server).index_bulk
 
 
 def test_stop_reading_keeps_the_mail(server, mail_home):
     account = _add(server)
     _sync(server, mail_home)
-    r = signed_in(server).post(f"/admin/email/{account.id}/remove", headers=ORIGIN)
+    r = signed_in(server).post(f"/admin/sources/email/{account.id}/remove", headers=ORIGIN)
     assert f"No longer reading {OWNER}. Its mail stays searchable." in r.text
     assert "Read it" in r.text  # offered again
     assert _account(server) is None
@@ -145,7 +163,7 @@ def test_stop_reading_keeps_the_mail(server, mail_home):
 def test_remove_deletes_the_mail_when_asked(server, mail_home):
     account = _add(server)
     _sync(server, mail_home)
-    r = signed_in(server).post(f"/admin/email/{account.id}/remove/delete", headers=ORIGIN)
+    r = signed_in(server).post(f"/admin/sources/email/{account.id}/remove/delete", headers=ORIGIN)
     assert f"No longer reading {OWNER}; deleted 5 messages." in r.text
     assert _db(server, lambda db: db.list_sources()) == {}
 
@@ -157,13 +175,13 @@ def test_without_full_disk_access_the_card_says_so(server, monkeypatch):
         raise apple_mail.MailUnavailable("memoreei needs Full Disk Access to read Apple Mail's files.")
 
     monkeypatch.setattr(apple_mail, "found_accounts", refused)
-    r = signed_in(server).get("/admin/email/list")
-    assert "needs Full Disk Access" in r.text
+    r = signed_in(server).get("/admin/sources/email")
+    assert "Missing" in r.text and "Apple Mail's accounts show here once Memoreei has Full Disk Access" in r.text
 
 
 def test_away_from_a_mac_it_says_where_mail_comes_from(server, mail_home, monkeypatch):
     monkeypatch.setattr("memoreei.admin.app._on_mac", lambda: False)
-    r = signed_in(server).get("/admin/email/list")
+    r = signed_in(server).get("/admin/sources/email/list")
     assert "So far that's Apple Mail, on a Mac." in r.text and "Read it" not in r.text
 
 

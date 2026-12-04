@@ -178,7 +178,7 @@ button.small, .button.small { min-height: 36px; padding: 0 14px; font-size: 13px
 
 label { font-weight: 600; }
 .field { display: flex; flex-direction: column; gap: 8px; }
-input:not([type=file]) { font: inherit; min-height: 44px; padding: 0 12px; border: 1px solid var(--field);
+input:not([type=file]):not([type=checkbox]) { font: inherit; min-height: 44px; padding: 0 12px; border: 1px solid var(--field);
         border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); width: 100%; max-width: 440px; }
 /* Focus: teal on the light page (5.4:1 on cream), amber in dark mode and on the sidebar,
    deep teal on amber. Amber on cream was 1.9:1, well under the 3:1 a focus ring needs. */
@@ -187,6 +187,11 @@ input:focus-visible, button:focus-visible, a:focus-visible, summary:focus-visibl
 .sidebar :focus-visible { outline-color: var(--amber); }
 .bubble :focus-visible { outline-color: var(--deep-teal); }
 form.stack { display: flex; flex-direction: column; gap: 24px; }
+/* A tick box with its words beside it, in the forms that fold out of a list's rows. */
+label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; min-height: 32px; }
+label.check input { width: 18px; height: 18px; margin: 0; accent-color: var(--teal); }
+ul.rows details form { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 8px; }
+ul.rows details form .field { align-self: stretch; }
 
 /* Getting started: two numbered steps. */
 .welcome h1 { font-size: 48px; line-height: 52px; font-weight: 800; letter-spacing: -1px; }

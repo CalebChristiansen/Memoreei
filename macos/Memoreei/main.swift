@@ -15,7 +15,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let accessItem = NSMenuItem(title: "Allow Access to Messages…", action: #selector(showOnboarding), keyEquivalent: "")
     private let openItem = NSMenuItem(title: "Open Dashboard", action: #selector(openDashboard), keyEquivalent: "o")
     private let connectionsItem = NSMenuItem(title: "Connections…", action: #selector(openConnections), keyEquivalent: "")
-    private let emailItem = NSMenuItem(title: "Email Accounts…", action: #selector(openEmail), keyEquivalent: "")
     private let retryItem = NSMenuItem(title: "Start Server", action: #selector(retry), keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Start at Login", action: #selector(toggleLogin), keyEquivalent: "")
     private let logItem = NSMenuItem(title: "Show Log", action: #selector(showLog), keyEquivalent: "")
@@ -136,10 +135,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ])
         accessItem.image = Brand.dot(Brand.amber)
         updateItem.image = Brand.dot(Brand.amber)
-        for item in [accessItem, openItem, connectionsItem, emailItem, retryItem, loginItem, logItem, updateItem, aboutItem, quitItem] {
+        for item in [accessItem, openItem, connectionsItem, retryItem, loginItem, logItem, updateItem, aboutItem, quitItem] {
             item.target = self
         }
-        for item in [statusLine, accessNote, retryItem, .separator(), accessItem, openItem, connectionsItem, emailItem, updateItem,
+        for item in [statusLine, accessNote, retryItem, .separator(), accessItem, openItem, connectionsItem, updateItem,
                      .separator(), loginItem, logItem, .separator(), aboutItem, quitItem] {
             menu.addItem(item)
         }
@@ -159,7 +158,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusLine.image = Brand.dot(server.state == .running ? Brand.teal : NSColor.tertiaryLabelColor)
         openItem.isEnabled = server.state == .running
         connectionsItem.isEnabled = server.state == .running
-        emailItem.isEnabled = server.state == .running
         retryItem.isHidden = server.state == .running || server.state == .starting
         let needsAccess = DiskAccess.check() == .missing
         accessItem.isHidden = !needsAccess
@@ -195,9 +193,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Claude.ai, ChatGPT and agents: Memoreei Cloud, your own address, every chatbot and key.
     @objc private func openConnections() { openPage("connections") }
-
-    /// The email accounts Memoreei reads from Apple Mail, and the ones it could.
-    @objc private func openEmail() { openPage("email") }
 
     private func openPage(_ page: String?) {
         guard server.state == .running else {

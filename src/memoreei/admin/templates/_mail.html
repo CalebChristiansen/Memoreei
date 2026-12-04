@@ -1,8 +1,7 @@
-{#- Email accounts (memoreei.admin.mail), on the Sources page and at /admin/email; swapped whole after each change. -#}
+{#- Email's accounts (memoreei.admin.mail), on its page at /admin/sources/email; swapped whole after each change. -#}
 <section class="card list-card" id="email">
-  <h2>Email</h2>
-  <p class="caption sub">Memoreei reads the mail your mail app has already downloaded, so it never signs in to
-    your accounts itself. Nothing changes in the mail app.</p>
+  <h2>Accounts</h2>
+  <p class="caption sub">Choose which of Apple Mail's accounts to read. Nothing changes in Mail.</p>
   {% if mail_error %}<p class="bad" role="alert">{{ mail_error }}</p>{% endif %}
   {% if mail_notice %}<p class="ok" role="status">{{ mail_notice }}</p>{% endif %}
   <ul class="rows">
@@ -15,33 +14,33 @@
           {%- if a.last_synced_at %} read {{ a.last_synced_at|ago }}{% else %} not read yet{% endif %}</span>
         {% if a.last_error %}<span class="bad">{{ a.last_error }}</span>{% endif %}
         {% if mail_confirm and mail_confirm.id == a.id %}
-        <form class="confirm" hx-post="/admin/email/{{ a.id }}/settings" hx-target="#email" hx-swap="outerHTML" role="alert">
+        <form class="confirm" hx-post="/admin/sources/email/{{ a.id }}/settings" hx-target="#email" hx-swap="outerHTML" role="alert">
           {% set n = mail_confirm.count %}
           <p>Leaving bulk mail out deletes the {{ n }} newsletter{{ '' if n == 1 else 's' }} and other bulk message{{ '' if n == 1 else 's' }} already kept from {{ mail_confirm.name }}.</p>
           <input type="hidden" name="label" value="{{ mail_confirm.label }}">
           {% if mail_confirm.drafts %}<input type="hidden" name="drafts" value="1">{% endif %}
           <input type="hidden" name="confirm" value="1">
           <button class="danger small">Delete them and save</button>
-          <button class="quiet small" type="button" hx-get="/admin/email/list" hx-target="#email" hx-swap="outerHTML">Cancel</button>
+          <button class="quiet small" type="button" hx-get="/admin/sources/email/list" hx-target="#email" hx-swap="outerHTML">Cancel</button>
         </form>
         {% endif %}
         <details>
           <summary>What's stored</summary>
-          <form hx-post="/admin/email/{{ a.id }}/settings" hx-target="#email" hx-swap="outerHTML">
+          <form hx-post="/admin/sources/email/{{ a.id }}/settings" hx-target="#email" hx-swap="outerHTML">
             <div class="field">
               <label for="mail-label-{{ a.id }}">Name</label>
               <input id="mail-label-{{ a.id }}" name="label" value="{{ a.label or '' }}" placeholder="{{ a.address }}"
                 maxlength="64" autocomplete="off">
             </div>
-            <label><input type="checkbox" name="bulk" value="1" {% if a.index_bulk %}checked{% endif %}> Newsletters and other bulk mail</label>
-            <label><input type="checkbox" name="drafts" value="1" {% if a.include_drafts %}checked{% endif %}> Drafts</label>
+            <label class="check"><input type="checkbox" name="bulk" value="1" {% if a.index_bulk %}checked{% endif %}> Newsletters and other bulk mail</label>
+            <label class="check"><input type="checkbox" name="drafts" value="1" {% if a.include_drafts %}checked{% endif %}> Drafts</label>
             <button class="small">Save</button>
           </form>
         </details>
       </div>
-      <button class="quiet small" hx-post="/admin/email/{{ a.id }}/remove" hx-target="#email" hx-swap="outerHTML"
+      <button class="quiet small" hx-post="/admin/sources/email/{{ a.id }}/remove" hx-target="#email" hx-swap="outerHTML"
         hx-confirm="Stop reading {{ a.name }}? The mail memoreei kept from it stays searchable.">Stop reading<span class="visually-hidden"> {{ a.name }}</span></button>
-      <button class="danger small" hx-post="/admin/email/{{ a.id }}/remove/delete" hx-target="#email" hx-swap="outerHTML"
+      <button class="danger small" hx-post="/admin/sources/email/{{ a.id }}/remove/delete" hx-target="#email" hx-swap="outerHTML"
         hx-confirm="Stop reading {{ a.name }}, and delete the {{ row.held }} message{{ '' if row.held == 1 else 's' }} memoreei kept from it? Paired memoreeis delete their copies too.">Remove<span class="visually-hidden"> {{ a.name }} and its mail</span></button>
     </li>
     {% endfor %}
@@ -52,14 +51,14 @@
         <span class="name">{{ f.address }}</span>
         <span class="caption">{{ f.provider }} in Apple Mail · {{ f.files }} message{{ '' if f.files == 1 else 's' }} so far</span>
       </div>
-      <form hx-post="/admin/email/add" hx-target="#email" hx-swap="outerHTML">
+      <form hx-post="/admin/sources/email/add" hx-target="#email" hx-swap="outerHTML">
         <input type="hidden" name="location" value="{{ f.location }}">
         <button class="small">Read it<span class="visually-hidden"> {{ f.address }}</span></button>
       </form>
     </li>
     {% endfor %}
     {% if mail_found_error %}
-    <li><div class="what"><span class="bad">{{ mail_found_error }}</span></div></li>
+    <li><div class="what"><span class="muted">Apple Mail's accounts show here once Memoreei has Full Disk Access.</span></div></li>
     {% elif not mail_accounts and not mail_found %}
     <li><div class="what"><span class="muted">
       {%- if mail_on_mac %}Apple Mail has no accounts on this Mac yet. Add yours in Mail (Mail → Add Account), let it
