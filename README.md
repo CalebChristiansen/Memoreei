@@ -458,7 +458,9 @@ accounts as it has: add them in Mail (Gmail signs in there with Apple's own Goog
 sign-in), let Mail download, then set up **Email** on the dashboard's Sources page, as
 you would iMessage: it lists Mail's accounts, each with **Read it**. Its page also names
 an account, keeps bulk mail and drafts or not, and stops reading it (keeping its mail,
-or deleting it after asking). In a terminal, `memoreei mail` lists them and
+or deleting it after asking). Each account's line counts what's stored while it's read;
+a big mailbox's first read takes hours on an older Mac, using half its cores and a few
+hundred MB. In a terminal, `memoreei mail` lists them and
 `memoreei mail add <address>` reads one. memoreei never signs in to Google itself, so
 there's nothing to set up there. Each thread is one chat in results, named by its
 subject; quoted replies are cut, attachments are listed by name but never read, and
@@ -607,6 +609,7 @@ the current directory, which wins over `config.env` and the database.
 | `MEMOREEI_DB_PATH` | `$MEMOREEI_HOME/memoreei.db` | |
 | `MEMOREEI_DB_KEY` | — | the database's key, 64 hex characters, in place of the [usual places](#privacy): for containers |
 | `EMBEDDING_PROVIDER` | `fastembed` | or `openai`, with `OPENAI_API_KEY` |
+| `MEMOREEI_EMBED_THREADS` | half the cores | how many cores fastembed may use while it reads new messages in |
 | `AUTO_SYNC` | `false` | sync in the background while the server runs |
 | `AUTO_SYNC_INTERVAL` | `300` | seconds |
 | `MEMOREEI_HOST` | `0.0.0.0` | network server address |

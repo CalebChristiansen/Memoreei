@@ -58,22 +58,29 @@ async def email_row() -> dict[str, Any] | None:
     return {**EMAIL, "configured": bool(added)}
 
 
+async def _row(db: Any, account: Any) -> dict[str, Any]:
+    """An account as its row shows it: what's kept, and whether it's being read now or
+    waiting its turn (then the row asks again every few seconds)."""
+    from memoreei.connectors.mail.accounts import held_count
+    from memoreei.connectors.mail.sync import PROGRESS
+    from memoreei.server import _sync_manager
+
+    reading = account.id in PROGRESS
+    waiting = not reading and account.last_synced_at is None and not account.last_error         and (_sync_manager.running or _sync_manager.again)
+    return {"a": account, "held": await held_count(db, account), "reading": reading, "waiting": waiting}
+
+
 async def mail_context() -> dict[str, Any]:
-    """What _mail.html shows."""
+    """What _mail.html shows. Quick, however big the mailboxes: nothing here walks them."""
     from memoreei.admin.app import _on_mac
     from memoreei.connectors.mail.accounts import list_accounts
 
     db = await _db()
     added = await list_accounts(db)
-    held: dict[str, int] = {}
-    for source, count in (await db.list_sources()).items():
-        for a in added:
-            if source.startswith(a.source_prefix):
-                held[a.address] = held.get(a.address, 0) + count
     found, found_error = await asyncio.to_thread(_found)
     read = {(a.kind, a.location) for a in added}
     return {
-        "mail_accounts": [{"a": a, "held": held.get(a.address, 0)} for a in added],
+        "mail_accounts": [await _row(db, a) for a in added],
         "mail_found": [f for f in found if ("apple_mail", f.location) not in read],
         "mail_found_error": found_error,
         "mail_on_mac": _on_mac(),
@@ -107,6 +114,14 @@ async def listing(request: Request) -> Response:
     return await _card(request)
 
 
+async def state(request: Request) -> Response:
+    """One account's line, polled while it's being read or waiting to be."""
+    account = await _account(request)
+    if account is None:
+        return _page(request, "_mail_state.html", row=None)
+    return _page(request, "_mail_state.html", row=await _row(await _db(), account))
+
+
 async def add(request: Request) -> Response:
     """Read an account the mail app has, picked from its list, and read it now."""
     from memoreei.admin.app import _start_sync
@@ -118,9 +133,9 @@ async def add(request: Request) -> Response:
     if match is None:
         return await _card(request, mail_error=error or "Apple Mail no longer has that account here.")
     account = await add_account(await _db(), "apple_mail", match.address, match.location)
-    await _start_sync()
-    return await _card(request, mail_notice=f"Reading {account.name}. Its mail is being stored now; "
-                                            "a big mailbox takes a while.")
+    await _start_sync(again=True)
+    return await _card(request, mail_notice=f"Reading {account.name}. Its line below counts what's stored; "
+                                            "a big mailbox takes hours the first time.")
 
 
 async def settings(request: Request) -> Response:
@@ -180,6 +195,7 @@ def routes() -> list:
     return [
         Route("/sources/email", email_page),
         Route("/sources/email/list", listing),
+        Route("/sources/email/{id:int}/state", state),
         Route("/sources/email/add", add, methods=["POST"]),
         Route("/sources/email/{id:int}/settings", settings, methods=["POST"]),
         Route("/sources/email/{id:int}/remove", remove, methods=["POST"]),

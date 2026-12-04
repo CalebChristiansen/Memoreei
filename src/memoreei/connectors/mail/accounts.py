@@ -106,6 +106,17 @@ async def remove_account(db: Database, account: Account, delete_mail: bool = Fal
     return deleted
 
 
+async def held_count(db: Database, account: Account) -> int:
+    """How many messages are kept from an account: one indexed range, cheap enough to
+    ask every few seconds while it's being read."""
+    prefix = account.source_prefix
+    async with _conn(db).execute(
+        "SELECT count(*) FROM memories WHERE source >= ? AND source < ?",
+        (prefix, prefix[:-1] + chr(ord(prefix[-1]) + 1)),
+    ) as cursor:
+        return (await cursor.fetchone())[0]
+
+
 async def seen_files(db: Database, account_id: int) -> dict[str, str]:
     """Each file read for an account, and the message id it held ('' if none)."""
     async with _conn(db).execute("SELECT file, message_id FROM mail_seen WHERE account_id = ?",

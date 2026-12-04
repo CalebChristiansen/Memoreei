@@ -11,7 +11,7 @@ import hashlib
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from ulid import ULID
 
@@ -96,10 +96,34 @@ def _read_batch(account_dir: Path, files: list[tuple[str, Path]]) -> list[tuple[
     return out
 
 
+# The accounts being read right now, by id: how many new messages are stored so far and
+# how many files have been looked at, for the dashboard's Email page. This process only.
+PROGRESS: dict[int, dict[str, int]] = {}
+
+
+def _next_new(files: Iterator[tuple[str, Path]], seen: dict[str, str], current: set[str],
+              size: int) -> list[tuple[str, Path]]:
+    """Walk on until *size* files not read before turn up (or the walk ends), noting every
+    file passed in *current*. Runs in a thread: it's the disk."""
+    chunk: list[tuple[str, Path]] = []
+    for rel, path in files:
+        current.add(rel)
+        if rel not in seen:
+            chunk.append((rel, path))
+            if len(chunk) >= size:
+                break
+    return chunk
+
+
 async def sync_account(db: Database, embedder: Any, account: Account,
                        home: Path | None = None) -> dict[str, int]:
     """Read an account's new mail files and settle the ones that went. Raises
-    MailUnavailable when the mail app's files can't be read."""
+    MailUnavailable when the mail app's files can't be read.
+
+    New files are stored a batch at a time as the walk finds them, so mail starts
+    arriving at once rather than after minutes of walking a big mailbox; what went is
+    settled once the walk is over.
+    """
     if account.kind != "apple_mail":
         raise MailUnavailable(f"memoreei can't read {account.kind!r} accounts yet.")
     store_path = await asyncio.to_thread(apple_mail.store_dir, home)
@@ -107,47 +131,53 @@ async def sync_account(db: Database, embedder: Any, account: Account,
     if account_dir is None or not account_dir.is_dir():
         raise MailUnavailable(f"Apple Mail no longer has {account.address} on this computer. "
                               "Add it in Mail again, or remove it from memoreei.")
-    current = await asyncio.to_thread(apple_mail.mail_files, account_dir, account.include_drafts)
     seen = await store.seen_files(db, account.id)
     held = await store.held_messages(db, account)
-    new = sorted(set(current) - set(seen))
     counts = {"synced": 0, "skipped_bulk": 0, "duplicates": 0, "marked": 0, "removed": 0}
-    present: set[str] = {seen[f] for f in seen if f in current}
+    present: set[str] = set()
+    current: set[str] = set()
     known = set(held)
+    files = apple_mail.iter_mail_files(account_dir, account.include_drafts)
+    progress = PROGRESS[account.id] = {"stored": 0, "looked": 0}
 
     from tqdm import tqdm
 
-    # No addresses or subjects in the bar: stderr is the app's log.
-    with tqdm(total=len(new), desc="  Mail", unit="msg", file=sys.stderr, disable=None) as progress:
-        for start in range(0, len(new), BATCH_SIZE):
-            chunk = [(rel, current[rel]) for rel in new[start:start + BATCH_SIZE]]
-            read = await asyncio.to_thread(_read_batch, account_dir, chunk)
-            items: list[MemoryItem] = []
-            seen_now: list[tuple[str, str]] = []
-            for rel, parsed, info, mailbox in read:
-                if parsed is None:
-                    seen_now.append((rel, ""))
-                    continue
-                seen_now.append((rel, parsed.message_id))
-                present.add(parsed.message_id)
-                if parsed.message_id in known:
-                    counts["duplicates"] += 1
-                    continue
-                if parsed.bulk and not account.index_bulk:
-                    counts["skipped_bulk"] += 1
-                    continue
-                known.add(parsed.message_id)
-                items.append(to_memory_item(account, parsed, info, mailbox))
-            if items:
-                embeddings = await embedder.embed([i.content for i in items])
-                for item, emb in zip(items, embeddings):
-                    item.embedding = emb
-                await db.bulk_insert(items)
-                counts["synced"] += len(items)
-            # After each batch, so a stop resumes here rather than from the start.
-            await store.mark_seen(db, account.id, seen_now)
-            progress.update(len(chunk))
+    try:
+        # No addresses or subjects in the bar: stderr is the app's log.
+        with tqdm(desc="  Mail", unit="msg", file=sys.stderr, disable=None) as bar:
+            while chunk := await asyncio.to_thread(_next_new, files, seen, current, BATCH_SIZE):
+                read = await asyncio.to_thread(_read_batch, account_dir, chunk)
+                items: list[MemoryItem] = []
+                seen_now: list[tuple[str, str]] = []
+                for rel, parsed, info, mailbox in read:
+                    if parsed is None:
+                        seen_now.append((rel, ""))
+                        continue
+                    seen_now.append((rel, parsed.message_id))
+                    present.add(parsed.message_id)
+                    if parsed.message_id in known:
+                        counts["duplicates"] += 1
+                        continue
+                    if parsed.bulk and not account.index_bulk:
+                        counts["skipped_bulk"] += 1
+                        continue
+                    known.add(parsed.message_id)
+                    items.append(to_memory_item(account, parsed, info, mailbox))
+                if items:
+                    embeddings = await embedder.embed([i.content for i in items])
+                    for item, emb in zip(items, embeddings):
+                        item.embedding = emb
+                    await db.bulk_insert(items)
+                    counts["synced"] += len(items)
+                # After each batch, so a stop resumes here rather than from the start.
+                await store.mark_seen(db, account.id, seen_now)
+                progress["stored"] = counts["synced"]
+                progress["looked"] = len(current)
+                bar.update(len(chunk))
+    finally:
+        PROGRESS.pop(account.id, None)
 
+    present |= {seen[f] for f in seen if f in current}
     vanished = [f for f in seen if f not in current]
     if vanished:
         counts.update(await _settle_gone(db, account, [seen[f] for f in vanished], present, held))

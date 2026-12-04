@@ -1,0 +1,10 @@
+{#- One email account's line (memoreei.admin.mail.state): it asks again every few seconds while the account is being read or waits its turn. -#}
+{% if row %}{% set a = row.a %}
+<span class="caption" id="mail-state-{{ a.id }}" role="status"
+  {%- if row.reading or row.waiting %} hx-get="/admin/sources/email/{{ a.id }}/state" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  {%- if a.label %}{{ a.address }} · {% endif %}{{ a.app }} · {{ "{:,}".format(row.held) }} message{{ '' if row.held == 1 else 's' }}
+  {%- if row.reading %} · reading now
+  {%- elif row.waiting %} · waiting its turn
+  {%- elif a.last_synced_at %} · read {{ a.last_synced_at|ago }}
+  {%- else %} · not read yet{% endif %}</span>
+{% endif %}

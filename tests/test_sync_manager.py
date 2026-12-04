@@ -144,3 +144,21 @@ async def test_refresh_all_excludes_imessage_when_not_configured():
 
     mock_sync.assert_not_called()
     assert total == 0
+
+
+@pytest.mark.asyncio
+async def test_sync_everything_runs_once_more_when_asked_during_it():
+    """An email account added while a sync runs is read straight after, not next round."""
+    manager = SyncManager()
+    rounds: list[int] = []
+
+    async def sources(tools, cfg):
+        rounds.append(1)
+        if len(rounds) == 1:
+            manager.again = True  # asked for while this round runs
+        return []
+
+    with patch.object(manager, "_sources", sources), \
+            patch("memoreei.imports.resync_imports", new=AsyncMock(return_value=[])):
+        await manager.sync_everything(_FakeTools())
+    assert len(rounds) == 2 and manager.again is False

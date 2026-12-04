@@ -568,11 +568,14 @@ async def status_fragment(request: Request) -> Response:
     return response
 
 
-async def _start_sync() -> None:
-    """Sync everything in the background, unless a sync is already running."""
+async def _start_sync(again: bool = False) -> None:
+    """Sync everything in the background, unless a sync is already running; then, with
+    *again*, once more when it ends (what it's reading may have started before this)."""
     from memoreei.server import _get_tools, _sync_manager
 
-    if not _sync_manager.running:
+    if _sync_manager.running:
+        _sync_manager.again = _sync_manager.again or again
+    else:
         task = asyncio.create_task(_sync_manager.sync_everything(await _get_tools()))
         _background.add(task)
         task.add_done_callback(_background.discard)

@@ -23,7 +23,7 @@ import sqlite3
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 MAILBOX_SUFFIX = ".mbox"
 # Never read: what the person threw away or marked as junk, and what hasn't been sent.
@@ -45,7 +45,6 @@ class FoundAccount:
     location: str        # the account folder's name: Mail's id for the account
     address: str | None
     provider: str        # "Gmail", "iCloud", "IMAP", …
-    files: int           # message files Mail has downloaded so far
 
 
 def mail_root(home: Path | None = None) -> Path:
@@ -111,7 +110,8 @@ def account_addresses(home: Path | None = None) -> dict[str, tuple[str | None, s
 
 
 def found_accounts(home: Path | None = None) -> list[FoundAccount]:
-    """The accounts Apple Mail has on this computer, with how much mail each has so far."""
+    """The accounts Apple Mail has on this computer. Quick: their folders and macOS's
+    account list, never their files (a big mailbox took minutes to count)."""
     store = store_dir(home)
     if store is None:
         return []
@@ -123,8 +123,7 @@ def found_accounts(home: Path | None = None) -> list[FoundAccount]:
         address, provider = known.get(folder.name, (None, "Mail"))
         if address is None:
             continue  # "On My Mac" and the like: no account to name it by
-        found.append(FoundAccount(folder.name, address, provider,
-                                  len(mail_files(folder, include_drafts=False))))
+        found.append(FoundAccount(folder.name, address, provider))
     return found
 
 
@@ -134,23 +133,27 @@ def mailbox_name(relative_dir: str) -> str:
     return "/".join(parts)
 
 
-def mail_files(account_dir: Path, include_drafts: bool) -> dict[str, Path]:
-    """Every message file in an account's folder, by its path relative to the folder,
-    leaving out Spam, Trash and the like (and Drafts unless asked)."""
+def iter_mail_files(account_dir: Path, include_drafts: bool) -> Iterator[tuple[str, Path]]:
+    """Each message file in an account's folder as the walk finds it: its path relative
+    to the folder, and its path. Spam, Trash and the like are left out (Drafts too,
+    unless asked). A big mailbox takes minutes to walk, so this hands files over as it
+    goes rather than at the end."""
     skipped = SKIPPED if include_drafts else SKIPPED | DRAFTS
-    out: dict[str, Path] = {}
     try:
-        walk = os.walk(account_dir, onerror=_raise)
-        for here, dirs, files in walk:
+        for here, dirs, files in os.walk(account_dir, onerror=_raise):
             dirs[:] = [d for d in dirs if not (d.endswith(MAILBOX_SUFFIX)
                                                and d[: -len(MAILBOX_SUFFIX)].lower() in skipped)]
+            rel_dir = Path(here).relative_to(account_dir).as_posix()
             for name in files:
                 if name.endswith(".emlx"):
-                    path = Path(here) / name
-                    out[path.relative_to(account_dir).as_posix()] = path
+                    yield (name if rel_dir == "." else f"{rel_dir}/{name}"), Path(here) / name
     except PermissionError as exc:
         raise MailUnavailable(_no_access(account_dir)) from exc
-    return out
+
+
+def mail_files(account_dir: Path, include_drafts: bool) -> dict[str, Path]:
+    """Every message file in an account's folder, by its path relative to the folder."""
+    return dict(iter_mail_files(account_dir, include_drafts))
 
 
 def _raise(exc: OSError) -> None:

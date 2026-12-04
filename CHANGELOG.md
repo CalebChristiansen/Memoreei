@@ -7,6 +7,27 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **Reading a big mailbox no longer freezes the Mac.** Long emails were turned into search
+  vectors a hundred at a time, which took over 2 GB of memory and kept it: on a 4 GB Mac,
+  everything else went to swap. Texts now go in batches sized by their length (four long
+  emails, or 64 chat messages), about 130 MB however long, and no slower. Only the first
+  4,000 characters are read for that, which is more than the model uses.
+- **Memoreei leaves half the cores free while it reads.** Making search vectors uses half
+  of them (`MEMOREEI_EMBED_THREADS` to change it), so a first sync doesn't take the
+  computer over.
+- **The Email page answers at once, however big the mailboxes.** It counted every
+  message file of every Apple Mail account to show "N messages so far", on every load
+  and twice per **Read it**: minutes with big mailboxes. It no longer counts them.
+- **Read it, Save, Stop reading and Remove say they're working** ("Starting…",
+  "Saving…") the moment they're pressed, and pressing again does nothing until the
+  answer comes.
+- **An email account is stored as it's read.** Mail is stored a batch at a time as the
+  walk through Mail's folders finds it, rather than after walking all of them, and the
+  account's line counts what's stored, every few seconds, until it's done. An account
+  added while a sync runs is read straight after it, not at the next round.
+- **Memoreei.app opens the dashboard once after an upgrade**, not two or three times.
+
 ## [0.5.2] - 2026-12-03
 
 Email accounts, read from Apple Mail several at once and set up on the dashboard like

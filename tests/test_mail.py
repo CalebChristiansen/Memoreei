@@ -164,7 +164,6 @@ def test_thread_subject_drops_reply_prefixes():
 def test_found_accounts_names_each_by_its_address(home):
     found = apple_mail.found_accounts(home)
     assert [(f.location, f.address, f.provider) for f in found] == [(UUID, OWNER, "Gmail")]
-    assert found[0].files == 6  # five in All Mail and the inbox copy: no Spam, no Drafts
 
 
 def test_no_mail_app_means_no_accounts(tmp_path):
@@ -275,3 +274,44 @@ async def test_sync_everything_runs_mail_once_an_account_is_added(db, home, monk
     assert await SyncManager._sources(tools, cfg) == []
     await added(db)
     assert await SyncManager._sources(tools, cfg) == ["mail"]
+
+
+async def test_mail_is_stored_while_the_walk_goes_on(db, home, monkeypatch):
+    """A big mailbox's first batch is stored before the walk has finished."""
+    from memoreei.connectors.mail import sync as mail_sync
+
+    await added(db)
+    monkeypatch.setattr(mail_sync, "BATCH_SIZE", 2)
+    order: list[str] = []
+    walk = apple_mail.iter_mail_files
+
+    def watched(*args):
+        for item in walk(*args):
+            order.append("found")
+            yield item
+        order.append("walked")
+
+    real_insert = db.bulk_insert
+
+    async def insert(items):
+        order.append("stored")
+        return await real_insert(items)
+
+    monkeypatch.setattr(apple_mail, "iter_mail_files", watched)
+    monkeypatch.setattr(db, "bulk_insert", insert)
+    out = await sync_mail(db, WordEmbedder(), home)
+    assert out["synced"] == 5
+    assert order.index("stored") < order.index("walked")
+    assert mail_sync.PROGRESS == {}  # nothing left saying it's being read
+
+
+def test_next_new_skips_what_was_read_and_notes_everything():
+    from memoreei.connectors.mail.sync import _next_new
+
+    files = iter([("a", Path("a")), ("b", Path("b")), ("c", Path("c")), ("d", Path("d"))])
+    current: set[str] = set()
+    assert [r for r, _ in _next_new(files, {"b": "<b@example.com>"}, current, 2)] == ["a", "c"]
+    assert current == {"a", "b", "c"}
+    assert [r for r, _ in _next_new(files, {}, current, 2)] == ["d"]
+    assert _next_new(files, {}, current, 2) == [] and current == {"a", "b", "c", "d"}
+

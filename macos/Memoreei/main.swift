@@ -300,7 +300,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return
             }
         }
-        openDashboard()
+        askForDashboard()
+    }
+
+    /// Setup's way to open the dashboard: through openWhenReady, so it opens once however
+    /// many paths ask (the end of setup, and the note a hand-opened copy left at start),
+    /// and only once the server is up on its final address.
+    private func askForDashboard() {
+        openWhenReady = true
+        openIfWaiting()
     }
 
     @objc private func toggleLogin() {
@@ -325,7 +333,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Already launchd's: the file is all that was missing. Otherwise hand over, so
         // launchd's copy (restarted if it ever crashes) is the one serving from now on.
         if LaunchAgent.launchedByLaunchd {
-            if openDashboardAfter { openDashboard() }
+            if openDashboardAfter { askForDashboard() }
             return
         }
         if openDashboardAfter {

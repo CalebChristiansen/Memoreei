@@ -28,7 +28,7 @@ def syncs(monkeypatch) -> list[int]:
     """Adding an account starts a sync; here it's only counted."""
     started: list[int] = []
 
-    async def start() -> None:
+    async def start(again: bool = False) -> None:
         started.append(1)
 
     monkeypatch.setattr("memoreei.admin.app._start_sync", start)
@@ -76,7 +76,7 @@ def test_emails_page_offers_apple_mails_accounts(server, mail_home):
     assert r.status_code == 200 and "<h1>Email</h1>" in r.text
     assert "Full Disk Access" in r.text and "Granted" in r.text
     card = r.text[r.text.index('id="email"'):]
-    assert OWNER in card and "Gmail in Apple Mail" in card and "6 messages so far" in card
+    assert OWNER in card and "Gmail in Apple Mail</span>" in card
     assert f'name="location" value="{UUID}"' in card and "Read it" in card
     assert "On My Mac" not in card  # no address, nothing to read it as
 
@@ -88,6 +88,52 @@ def test_read_an_account_from_the_list(server, mail_home, syncs):
     assert "not read yet" in r.text and "Read it" not in r.text
     assert syncs == [1]
     assert _account(server).location == UUID
+    # The button says it's working the moment it's pressed, and the card takes one request at a time
+    page = signed_in(server).get("/admin/sources/email").text
+    assert '<span class="busy">Starting…</span>' not in page  # nothing left to read
+    assert 'hx-sync="#email:drop"' in page and '<span class="busy">Saving…</span>' in page
+
+
+def test_read_it_says_it_is_starting(server, mail_home):
+    page = signed_in(server).get("/admin/sources/email").text
+    form = page[page.index('hx-post="/admin/sources/email/add"'):]
+    form = form[:form.index("</form>")]
+    assert 'hx-sync="#email:drop"' in form and 'hx-disabled-elt="find button"' in form
+    assert '<span class="idle">Read it</span><span class="busy">Starting…</span>' in form
+
+
+def test_listing_never_walks_the_mailboxes(server, mail_home, monkeypatch):
+    from memoreei.connectors.mail import apple_mail
+
+    def walked(*args, **kwargs):
+        raise AssertionError("walked a mailbox")
+
+    monkeypatch.setattr(apple_mail, "iter_mail_files", walked)
+    monkeypatch.setattr(apple_mail, "mail_files", walked)
+    c = signed_in(server)
+    assert "Gmail in Apple Mail" in c.get("/admin/sources/email").text
+    assert c.post("/admin/sources/email/add", headers=ORIGIN, data={"location": UUID}).status_code == 200
+
+
+def test_an_account_being_read_shows_it_and_asks_again(server, mail_home, monkeypatch):
+    from memoreei.connectors.mail.sync import PROGRESS
+    from memoreei.server import _sync_manager
+
+    account = _add(server)
+    c = signed_in(server)
+    monkeypatch.setattr(_sync_manager, "again", True)  # a sync is due: it waits its turn
+    r = c.get(f"/admin/sources/email/{account.id}/state")
+    assert "waiting its turn" in r.text and 'hx-trigger="every 3s"' in r.text
+
+    _sync(server, mail_home)  # what the reading has stored so far
+    monkeypatch.setitem(PROGRESS, account.id, {"stored": 5, "looked": 6})
+    r = c.get(f"/admin/sources/email/{account.id}/state")
+    assert "5 messages · reading now" in r.text and 'hx-trigger="every 3s"' in r.text
+
+    monkeypatch.delitem(PROGRESS, account.id)
+    monkeypatch.setattr(_sync_manager, "again", False)
+    r = c.get(f"/admin/sources/email/{account.id}/state")
+    assert "read just now" in r.text and "hx-trigger" not in r.text  # done: it stops asking
 
 
 def test_only_an_account_the_mail_app_has_can_be_added(server, mail_home, syncs):

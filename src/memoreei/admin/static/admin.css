@@ -325,3 +325,8 @@ details.key-row form, details.key-row > p { margin-top: 16px; }
 .list-card > p.ok { font-size: 13px; line-height: 18px; color: var(--link); font-weight: 600; margin: 0 0 8px; }
 form.confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
 form.confirm p { flex: 1 1 100%; margin: 0; }
+/* A button that has been pressed says what it is doing until the answer comes (htmx-request). */
+.busy { display: none; }
+.htmx-request .busy { display: inline; }
+.htmx-request .idle { display: none; }
+#email .htmx-request button:disabled, #email button.htmx-request:disabled { cursor: progress; }

@@ -6,6 +6,44 @@ import threading
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
+# The model reads 512 tokens (about 2,000 characters) and drops the rest, but its tokenizer
+# reads all of it first: a long email is cut here, which changes nothing it sees.
+MAX_CHARS = 4000
+# One run of the model works on its batch at the length of the longest text in it, and
+# its working memory grows with batch size × length². A hundred chat messages is a few
+# MB; a hundred long emails was 2 GB, kept by the model afterwards, which a 4 GB Mac
+# can't spare. So a batch holds as much text as four long emails, or 64 short messages,
+# and costs about 130 MB whatever comes in. Short texts are no slower for it.
+BATCH_CHARS = 4 * 2048
+BATCH_MAX = 64
+
+
+def _batches(texts: list[str]) -> list[list[str]]:
+    """Consecutive runs of texts (order kept) within BATCH_CHARS and BATCH_MAX."""
+    out: list[list[str]] = []
+    batch: list[str] = []
+    size = 0
+    for text in texts:
+        cost = max(min(len(text), 2048), 64)
+        if batch and (size + cost > BATCH_CHARS or len(batch) >= BATCH_MAX):
+            out.append(batch)
+            batch, size = [], 0
+        batch.append(text)
+        size += cost
+    if batch:
+        out.append(batch)
+    return out
+
+
+def embed_threads() -> int:
+    """How many cores the model may use: half of them (MEMOREEI_EMBED_THREADS to change
+    it), so a first sync of a big mailbox leaves the computer usable."""
+    try:
+        wanted = int(os.environ.get("MEMOREEI_EMBED_THREADS", "0"))
+    except ValueError:
+        wanted = 0
+    return wanted if wanted > 0 else max(1, (os.cpu_count() or 2) // 2)
+
 
 class EmbeddingProvider(ABC):
     @abstractmethod
@@ -50,9 +88,10 @@ class FastEmbedProvider(EmbeddingProvider):
                     # Without this, every load asks Hugging Face about a model already on
                     # disk: seconds, or a hang when the network is down.
                     self._model = TextEmbedding(model_name=self.MODEL_NAME, cache_dir=cache_dir,
-                                                local_files_only=True)
+                                                threads=embed_threads(), local_files_only=True)
                 except Exception:
-                    self._model = TextEmbedding(model_name=self.MODEL_NAME, cache_dir=cache_dir)
+                    self._model = TextEmbedding(model_name=self.MODEL_NAME, cache_dir=cache_dir,
+                                                threads=embed_threads())
             return self._model
 
     async def warm(self) -> None:
@@ -60,7 +99,11 @@ class FastEmbedProvider(EmbeddingProvider):
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
         def run() -> list[list[float]]:
-            return [emb.tolist() for emb in self._get_model().embed(texts)]
+            model = self._get_model()
+            out: list[list[float]] = []
+            for batch in _batches([t[:MAX_CHARS] for t in texts]):
+                out.extend(emb.tolist() for emb in model.embed(batch, batch_size=len(batch)))
+            return out
 
         return await asyncio.to_thread(run)
 

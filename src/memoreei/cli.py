@@ -1150,7 +1150,7 @@ def mail_list(ctx: typer.Context) -> None:
             typer.echo(f"      ✗ {a.last_error}")
     for f in found:
         if f.location not in by_location:
-            typer.echo(f"  · {f.address:32} {f.provider} in Apple Mail, {_messages(f.files)} so far. "
+            typer.echo(f"  · {f.address:32} {f.provider} in Apple Mail. "
                        f"`memoreei mail add {f.address}` to read it.")
 
 

@@ -23,6 +23,8 @@ class SyncManager:
         self.last_run: dict[str, Any] | None = None
         # Whether the last iMessage sync could read chat.db; None until one has run.
         self._imessage_ok: bool | None = None
+        # Asked for while a sync ran (an email account added): run once more after it.
+        self.again = False
 
     @property
     def running(self) -> bool:
@@ -167,21 +169,25 @@ class SyncManager:
         if self._everything_lock is None:
             self._everything_lock = asyncio.Lock()
         async with self._everything_lock:
-            connectors: dict[str, Any] = {}
-            for source in await self._sources(tools, get_config()):
-                try:
-                    connectors[source] = await self.sync_source(source, tools)
-                except Exception as e:
-                    connectors[source] = {"error": str(e)}
-            imports = await resync_imports(tools)
-            self._last_sync["_all"] = time.monotonic()
-            total = sum(v for v in connectors.values() if isinstance(v, int))
-            total += sum(i.get("new", 0) for i in imports)
-            result = {"connectors": connectors, "imports": imports, "new_messages": total}
-            self.last_run = {"finished_at": time.time(), "result": result}
-            from memoreei.peers.push import pusher
+            while True:
+                self.again = False
+                connectors: dict[str, Any] = {}
+                for source in await self._sources(tools, get_config()):
+                    try:
+                        connectors[source] = await self.sync_source(source, tools)
+                    except Exception as e:
+                        connectors[source] = {"error": str(e)}
+                imports = await resync_imports(tools)
+                self._last_sync["_all"] = time.monotonic()
+                total = sum(v for v in connectors.values() if isinstance(v, int))
+                total += sum(i.get("new", 0) for i in imports)
+                result = {"connectors": connectors, "imports": imports, "new_messages": total}
+                self.last_run = {"finished_at": time.time(), "result": result}
+                from memoreei.peers.push import pusher
 
-            pusher.kick()  # whatever is new goes on to paired memoreeis
+                pusher.kick()  # whatever is new goes on to paired memoreeis
+                if not self.again:
+                    break
         return result
 
     async def auto_sync_loop(
