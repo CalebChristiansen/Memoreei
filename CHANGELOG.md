@@ -7,6 +7,11 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-03
+
+Email accounts, read from Apple Mail several at once and set up on the dashboard like
+iMessage; each search can rank kinds of source up or down.
+
 ### Added
 - **Searches can rank kinds of source up or down.** `search_memoreei` takes `weights`,
   for that request only: `{"email": 1}` ranks mail like chats, `{"email:<address>": 0}`
@@ -36,6 +41,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   nothing else matches as well. `{"email": 1, "bulk": 1}` restores the old order.
 - **Results call email "Email"**, not "Gmail": accounts from any provider share the
   `email:` kind.
+
+### Fixed
+- **Tick boxes in the dashboard's fold-out forms** (Other memoreeis' **What goes**) were
+  drawn as wide text fields; they're tick boxes again.
 
 ## [0.5.1] - 2026-12-01
 
@@ -665,7 +674,8 @@ published: its release tests failed on a fresh install, against mcp 2.x.)
 - FastEmbed offline embeddings (ONNX)
 - Movie Ring and Contact Dossier example apps
 
-[Unreleased]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.0rc5...v0.5.0
 [0.5.0rc5]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.0rc4...v0.5.0rc5
