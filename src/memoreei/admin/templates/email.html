@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Email · Memoreei{% endblock %}
+{% block main %}
+<a class="back" href="/admin/sources">← Sources</a>
+<div class="page-head">
+  <div>
+    <h1>Email</h1>
+    <p>The email accounts Memoreei reads, and the ones it could.</p>
+  </div>
+</div>
+{% include "_mail.html" %}
+{% endblock %}

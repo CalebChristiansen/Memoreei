@@ -315,3 +315,8 @@ details.key-row > summary::-webkit-details-marker { display: none; }
 details.key-row > summary > span:first-child { flex: 1 1 280px; display: flex; flex-direction: column; gap: 2px; }
 details.key-row[open] > summary .button { display: none; }
 details.key-row form, details.key-row > p { margin-top: 16px; }
+
+/* The Email card (_mail.html): what a change did, and the ask before deleting bulk mail. */
+.list-card > p.ok { font-size: 13px; line-height: 18px; color: var(--link); font-weight: 600; margin: 0 0 8px; }
+form.confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+form.confirm p { flex: 1 1 100%; margin: 0; }

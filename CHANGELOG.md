@@ -22,6 +22,14 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (`--no-bulk` leaves it out); mail Mail no longer has is marked deleted. Needs Full
   Disk Access, which Memoreei.app has.
 
+- **Email accounts in the dashboard.** The Sources page has an Email card: the accounts
+  memoreei reads (how many messages, when last read, the last error) and the ones Apple
+  Mail has that it could, each with **Read it**. Per account: a name, bulk mail and
+  drafts on or off (leaving bulk out asks before deleting the bulk mail already kept),
+  **Stop reading** (its mail stays) and **Remove** (its mail is deleted, after asking).
+  Memoreei.app's menu has **Email Accounts…**, which opens it. An email account on its
+  own now counts as a source on the Status page, so **Sync now** works.
+
 ### Changed
 - **Email ranks a little below chats by default** (weight 0.95), and mail marked as bulk
   lower still (0.75 on top). An email that is the best match still comes first when

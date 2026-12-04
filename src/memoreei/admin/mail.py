@@ -1,0 +1,164 @@
+"""The Email card (memoreei.connectors.mail): the accounts memoreei reads, and the ones the
+mail app on this computer has that it could.
+
+The dashboard's side of `memoreei mail`, step for step, through the same functions. An
+account is added from the mail app's own list, never typed in; removing one keeps its mail
+unless the person asks to delete it too, and leaving bulk mail out asks first when that
+deletes some. The card is on the Sources page, and alone at /admin/email for the Mac
+app's menu.
+"""
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from starlette.requests import Request
+from starlette.responses import Response
+
+LABEL_MAX = 64
+
+
+async def _db() -> Any:
+    from memoreei.server import _get_db
+
+    return await _get_db()
+
+
+def _found() -> tuple[list[Any], str | None]:
+    """The accounts the mail app here has, and why they couldn't be read if they couldn't.
+    Apple Mail is the only reader so far, so elsewhere there's nothing to find."""
+    from memoreei.admin.app import _on_mac
+    from memoreei.connectors.mail.apple_mail import MailUnavailable, found_accounts
+
+    if not _on_mac():
+        return [], None
+    try:
+        return found_accounts(), None
+    except MailUnavailable as exc:
+        return [], str(exc)
+
+
+async def mail_context() -> dict[str, Any]:
+    """What _mail.html shows."""
+    from memoreei.admin.app import _on_mac
+    from memoreei.connectors.mail.accounts import list_accounts
+
+    db = await _db()
+    added = await list_accounts(db)
+    held: dict[str, int] = {}
+    for source, count in (await db.list_sources()).items():
+        for a in added:
+            if source.startswith(a.source_prefix):
+                held[a.address] = held.get(a.address, 0) + count
+    found, found_error = await asyncio.to_thread(_found)
+    read = {(a.kind, a.location) for a in added}
+    return {
+        "mail_accounts": [{"a": a, "held": held.get(a.address, 0)} for a in added],
+        "mail_found": [f for f in found if ("apple_mail", f.location) not in read],
+        "mail_found_error": found_error,
+        "mail_on_mac": _on_mac(),
+    }
+
+
+def _page(request: Request, template: str, **context: Any) -> Response:
+    from memoreei.admin.app import _page as page
+
+    return page(request, template, **context)
+
+
+async def _card(request: Request, **extra: Any) -> Response:
+    return _page(request, "_mail.html", **await mail_context(), **extra)
+
+
+async def _account(request: Request) -> Any:
+    from memoreei.connectors.mail.accounts import list_accounts
+
+    wanted = request.path_params["id"]
+    return next((a for a in await list_accounts(await _db()) if a.id == wanted), None)
+
+
+async def email_page(request: Request) -> Response:
+    return _page(request, "email.html", nav="sources", **await mail_context())
+
+
+async def listing(request: Request) -> Response:
+    return await _card(request)
+
+
+async def add(request: Request) -> Response:
+    """Read an account the mail app has, picked from its list, and read it now."""
+    from memoreei.admin.app import _start_sync
+    from memoreei.connectors.mail.accounts import add_account
+
+    location = str((await request.form()).get("location", ""))
+    found, error = await asyncio.to_thread(_found)
+    match = next((f for f in found if f.location == location), None)
+    if match is None:
+        return await _card(request, mail_error=error or "Apple Mail no longer has that account here.")
+    account = await add_account(await _db(), "apple_mail", match.address, match.location)
+    await _start_sync()
+    return await _card(request, mail_notice=f"Reading {account.name}. Its mail is being stored now; "
+                                            "a big mailbox takes a while.")
+
+
+async def settings(request: Request) -> Response:
+    """Name, bulk mail and drafts. Leaving bulk out deletes the bulk mail already kept, so
+    when there is some, the card asks first, with the form's values carried over."""
+    from memoreei.connectors.mail import bulk_held, change_account
+
+    account = await _account(request)
+    if account is None:
+        return await _card(request, mail_error="That account has been removed.")
+    form = await request.form()
+    label = str(form.get("label", "")).strip()[:LABEL_MAX]
+    bulk = form.get("bulk") == "1"
+    drafts = form.get("drafts") == "1"
+    db = await _db()
+    if account.index_bulk and not bulk and form.get("confirm") != "1":
+        doomed = await bulk_held(db, account)
+        if doomed:
+            return await _card(request, mail_confirm={
+                "id": account.id, "name": account.name, "count": doomed,
+                "label": label, "drafts": drafts})
+    changed = await change_account(db, account, label=label, index_bulk=bulk, include_drafts=drafts)
+    said = []
+    if "label" in changed:
+        said.append(f"called {changed['label'] or account.address}")
+    if "index_bulk" in changed:
+        said.append("bulk mail is stored from the next sync" if bulk else
+                    f"bulk mail is left out; deleted {_messages(changed['deleted'])}"
+                    if changed["deleted"] else "bulk mail is left out")
+    if "include_drafts" in changed:
+        said.append("drafts are " + ("stored from the next sync" if drafts else "left out from now on"))
+    name = changed.get("label") or (account.address if "label" in changed else account.name)
+    return await _card(request, mail_notice=f"{name}: " + ("; ".join(said) if said else "nothing changed") + ".")
+
+
+async def remove(request: Request) -> Response:
+    """Stop reading an account; with /delete, delete the mail kept from it as well."""
+    from memoreei.connectors.mail.accounts import remove_account
+
+    account = await _account(request)
+    if account is None:
+        return await _card(request)
+    delete = request.path_params.get("how") == "delete"
+    deleted = await remove_account(await _db(), account, delete_mail=delete)
+    return await _card(request, mail_notice=f"No longer reading {account.name}"
+                       + (f"; deleted {_messages(deleted)}." if delete else ". Its mail stays searchable."))
+
+
+def _messages(n: int) -> str:
+    return f"{n} message" + ("" if n == 1 else "s")
+
+
+def routes() -> list:
+    from starlette.routing import Route
+
+    return [
+        Route("/email", email_page),
+        Route("/email/list", listing),
+        Route("/email/add", add, methods=["POST"]),
+        Route("/email/{id:int}/settings", settings, methods=["POST"]),
+        Route("/email/{id:int}/remove", remove, methods=["POST"]),
+        Route("/email/{id:int}/remove/{how:str}", remove, methods=["POST"]),
+    ]

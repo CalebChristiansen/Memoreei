@@ -349,6 +349,11 @@ async def _status_context() -> dict[str, Any]:
         by_kind[kind] = by_kind.get(kind, 0) + count
     cfg = get_config()
     connectors = cfg.configured_connectors()
+    # Email accounts live in the database, not config.env (memoreei.connectors.mail).
+    from memoreei.connectors.mail.accounts import list_accounts
+
+    if await list_accounts(db):
+        connectors = [*connectors, "mail"]
     # What's set up, and what's been read (imports included), by the name people know.
     accounts = _accounts()
     names = [kind_name(c) for c in connectors]
@@ -373,7 +378,7 @@ async def _status_context() -> dict[str, Any]:
     )
     # Chatbots and keys alike, as the Connections page lists them.
     connected = len(await db.list_api_keys()) + len(await OAuthStore(db).grants())
-    has_source = any(a["configured"] for a in accounts) or bool(sources)
+    has_source = any(a["configured"] for a in accounts) or bool(sources) or "mail" in connectors
     return {
         "home": str(memoreei_home()),
         "port": cfg.port,
@@ -684,10 +689,11 @@ async def key_revoke(request: Request) -> Response:
 
 
 async def sources_page(request: Request) -> Response:
+    from memoreei.admin.mail import mail_context
     from memoreei.admin.peers import peers_context
 
     return _page(request, "sources.html", nav="sources", accounts=_accounts(), uploads=_uploads(),
-                 **await peers_context())
+                 **await mail_context(), **await peers_context())
 
 
 def _enabled_connector(request: Request) -> dict[str, Any] | None:
@@ -819,6 +825,7 @@ def build_admin_app(public_origin: str | None = None) -> Any:
     listener's copy, answering only to that address (see AdminGuard)."""
     from memoreei.admin.cloud import routes as cloud_routes
     from memoreei.admin.connections import routes as connections_routes
+    from memoreei.admin.mail import routes as mail_routes
     from memoreei.admin.peers import routes as peers_routes
     from memoreei.admin.security import routes as security_routes
 
@@ -845,6 +852,7 @@ def build_admin_app(public_origin: str | None = None) -> Any:
         *security_routes(),
         *sso.routes(),
         *peers_routes(),
+        *mail_routes(),
         Mount("/static", StaticFiles(directory=str(HERE / "static")), name="static"),
     ]
     return AdminGuard(Starlette(routes=routes), public_origin=public_origin)

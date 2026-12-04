@@ -203,3 +203,32 @@ async def delete_bulk(db: Database, account: Account) -> int:
     held = await store.held_messages(db, account)
     ids = [m for m, h in held.items() if h["bulk"]]
     return await db.delete_own(f"{SOURCE_PREFIX}:{account.address}", ids) if ids else 0
+
+
+async def change_account(db: Database, account: Account, *, label: str | None = None,
+                         index_bulk: bool | None = None, include_drafts: bool | None = None) -> dict[str, Any]:
+    """Change what's stored from an account, as `memoreei mail set` and the dashboard do.
+
+    None leaves a setting as it is; a label of '' goes back to the address. Turning bulk
+    off deletes the bulk mail already kept; turning bulk or drafts on reads the account's
+    files again at the next sync (nothing is stored twice). Returns what changed, and
+    under "deleted" how many bulk messages went.
+    """
+    changes: dict[str, Any] = {}
+    if label is not None and (label or None) != account.label:
+        changes["label"] = label or None
+    if index_bulk is not None and index_bulk != account.index_bulk:
+        changes["index_bulk"] = int(index_bulk)
+    if include_drafts is not None and include_drafts != account.include_drafts:
+        changes["include_drafts"] = int(include_drafts)
+    deleted = await delete_bulk(db, account) if changes.get("index_bulk") == 0 else 0
+    if changes:
+        await store.update_account(db, account.id, **changes)
+    if changes.get("index_bulk") == 1 or changes.get("include_drafts") == 1:
+        await store.forget_seen(db, account.id)
+    return {**changes, "deleted": deleted}
+
+
+async def bulk_held(db: Database, account: Account) -> int:
+    """How many bulk messages are kept from an account: what turning bulk off deletes."""
+    return sum(1 for h in (await store.held_messages(db, account)).values() if h["bulk"])

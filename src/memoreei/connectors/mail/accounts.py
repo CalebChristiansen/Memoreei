@@ -11,6 +11,8 @@ from typing import Any
 from memoreei.storage.database import Database
 
 SOURCE_PREFIX = "email"
+# The mail app each kind of account is read from, as people call it.
+APPS = {"apple_mail": "Apple Mail"}
 
 
 @dataclass
@@ -29,6 +31,10 @@ class Account:
     @property
     def name(self) -> str:
         return self.label or self.address
+
+    @property
+    def app(self) -> str:
+        return APPS.get(self.kind, self.kind)
 
     @property
     def source_prefix(self) -> str:

@@ -1213,38 +1213,28 @@ def mail_set(
     yes: bool = typer.Option(False, "--yes", help="Don't ask before deleting bulk mail"),
 ) -> None:
     """Change what's stored from an account. How mail ranks is each search's choice."""
-    from memoreei.connectors.mail import delete_bulk
-    from memoreei.connectors.mail.accounts import forget_seen, update_account
+    from memoreei.connectors.mail import change_account
 
     found = _mail_account(account)
     if bulk is False and found.index_bulk and not yes:
         typer.confirm(f"Delete the bulk mail already kept from {found.name}?", abort=True)
 
-    async def _run() -> list[str]:
-        said = []
+    async def _run() -> dict:
         async with _open_db() as db:
-            changes: dict = {}
-            if label is not None:
-                changes["label"] = label or None
-                said.append(f"called {label or found.address}")
-            if bulk is not None and bulk != found.index_bulk:
-                changes["index_bulk"] = int(bulk)
-                if bulk:
-                    said.append("bulk mail is stored from the next sync")
-                else:
-                    deleted = await delete_bulk(db, found)
-                    said.append(f"bulk mail is left out; deleted the {_messages(deleted)} kept before"
-                                if deleted else "bulk mail is left out")
-            if drafts is not None and drafts != found.include_drafts:
-                changes["include_drafts"] = int(drafts)
-                said.append("drafts are " + ("stored from the next sync" if drafts else "left out from now on"))
-            if changes:
-                await update_account(db, found.id, **changes)
-            if changes.get("index_bulk") == 1 or changes.get("include_drafts") == 1:
-                await forget_seen(db, found.id)  # read its files again; nothing is stored twice
-        return said
+            return await change_account(db, found, label=label, index_bulk=bulk, include_drafts=drafts)
 
-    said = asyncio.run(_run())
+    changed = asyncio.run(_run())
+    said = []
+    if "label" in changed:
+        said.append(f"called {changed['label'] or found.address}")
+    if "index_bulk" in changed:
+        deleted = changed["deleted"]
+        said.append("bulk mail is stored from the next sync" if changed["index_bulk"] else
+                    f"bulk mail is left out; deleted the {_messages(deleted)} kept before"
+                    if deleted else "bulk mail is left out")
+    if "include_drafts" in changed:
+        said.append("drafts are " + ("stored from the next sync" if changed["include_drafts"]
+                                     else "left out from now on"))
     typer.echo(f"  ✓ {found.name}: " + ("; ".join(said) if said else "nothing changed") + ".")
 
 

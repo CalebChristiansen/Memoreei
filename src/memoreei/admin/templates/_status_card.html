@@ -28,7 +28,7 @@
 {%- endmacro -%}
 {%- macro problem_rows() -%}
 {% if last_run and not running %}{% for name, r in last_run.result.connectors.items() %}{% if r is mapping %}
-<dt>Problem</dt><dd class="problem"><b>{{ name|kind_name }}:</b> {{ r.error }}{% if name|connector_key %} <a href="/admin/sources/{{ name|connector_key }}">Check its settings</a>{% endif %}</dd>
+<dt>Problem</dt><dd class="problem"><b>{{ name|kind_name }}:</b> {{ r.error }}{% if name|connector_key %} <a href="/admin/sources/{{ name|connector_key }}">Check its settings</a>{% elif name == "mail" %} <a href="/admin/email">Check the accounts</a>{% endif %}</dd>
 {% endif %}{% endfor %}{% endif %}
 {%- endmacro -%}
 {%- macro sync_button() -%}

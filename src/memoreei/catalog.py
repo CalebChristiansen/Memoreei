@@ -184,7 +184,7 @@ DASHBOARD_UPLOADS: tuple[str, ...] = ()
 
 # What a stored message's source prefix ("imessage:+1…") is called on screen.
 KIND_NAMES: dict[str, str] = {
-    "imessage": "iMessage", "sms": "SMS", "email": "Email", "gmail": "Gmail",
+    "imessage": "iMessage", "sms": "SMS", "email": "Email", "mail": "Email", "gmail": "Gmail",
     "whatsapp": "WhatsApp", "discord": "Discord", "slack": "Slack", "telegram": "Telegram",
     "matrix": "Matrix", "mastodon": "Mastodon", "signal": "Signal", "messenger": "Messenger",
     "instagram": "Instagram", "manual": "Notes",

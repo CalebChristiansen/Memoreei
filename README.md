@@ -455,8 +455,11 @@ never copies.
 
 **Email** is read from the mail Apple Mail has already downloaded, for as many
 accounts as it has: add them in Mail (Gmail signs in there with Apple's own Google
-sign-in), let Mail download, then `memoreei mail` lists them and
-`memoreei mail add <address>` reads one. memoreei never signs in to Google itself, so
+sign-in), let Mail download, then the dashboard's Sources page lists them under
+**Email** with a **Read it** button (Memoreei.app's **Email Accounts…** opens it), or
+`memoreei mail` lists them and `memoreei mail add <address>` reads one. The same card
+names an account, keeps bulk mail and drafts or not, and stops reading it (keeping its
+mail, or deleting it after asking). memoreei never signs in to Google itself, so
 there's nothing to set up there. Each thread is one chat in results, named by its
 subject; quoted replies are cut, attachments are listed by name but never read, and
 Spam, Trash and Drafts are left out (`memoreei mail set <address> --drafts` keeps
