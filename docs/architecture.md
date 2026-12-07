@@ -41,6 +41,15 @@ Each memory is embedded using one of two providers:
 
 Embeddings are stored as raw float32 binary blobs. At query time, cosine similarity is computed in Python with numpy.
 
+FastEmbed's cost is set in `search/embeddings.py`, for the smallest machine memoreei runs
+on (a 4 GB, 4-core Mac). The model works on a batch at its longest text's length, and its
+working memory grows with batch size × length², which onnxruntime keeps afterwards. So
+`_batches` cuts texts into runs of about four long emails' worth (`BATCH_CHARS`) or 64
+short messages (`BATCH_MAX`), about 130 MB whatever comes in, where a fixed 256 took over
+2 GB on long mail. A text is cut at 4,000 characters (`MAX_CHARS`); the model reads only
+the first 512 tokens anyway. It uses half the cores (`MEMOREEI_EMBED_THREADS` to change
+that). Neither changes a vector.
+
 ### RRF Fusion
 
 ```
@@ -115,6 +124,14 @@ Signal also keeps `signal_seen`: each message read so far and how long it was th
 later reaction, edit or deletion brings its memoreei up to date. Lengths only, never content.
 
 On the next sync, the connector fetches only messages newer than its checkpoint.
+
+Email (`connectors/mail/`) has accounts instead: `mail_accounts` holds each one (its app,
+address, the mail app's folder for it, bulk and drafts settings, last sync and error), and
+`mail_seen` each message file read from it, so a sync reads only new files and notices
+vanished ones. A big mailbox's walk takes minutes, so `sync_account` stores as it walks,
+a hundred new files at a time, and `PROGRESS` shows the dashboard which account is being
+read. Nothing the dashboard shows walks a mailbox: an account's count is an indexed range
+query on `memories.source`.
 
 ### Secrets
 
