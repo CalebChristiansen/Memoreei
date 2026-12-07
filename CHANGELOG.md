@@ -7,6 +7,11 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-06
+
+Reading a big mailbox for the first time no longer freezes the Mac, and the Email page
+answers at once while it goes on.
+
 ### Fixed
 - **Reading a big mailbox no longer freezes the Mac.** Long emails were turned into search
   vectors a hundred at a time, which took over 2 GB of memory and kept it: on a 4 GB Mac,
@@ -695,7 +700,8 @@ published: its release tests failed on a fresh install, against mcp 2.x.)
 - FastEmbed offline embeddings (ONNX)
 - Movie Ring and Contact Dossier example apps
 
-[Unreleased]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.3...HEAD
+[0.5.3]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.0rc5...v0.5.0
