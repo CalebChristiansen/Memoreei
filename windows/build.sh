@@ -135,7 +135,8 @@ if [ "$MAKE_INSTALLER" = 1 ]; then
     choco install innosetup -y --no-progress >/dev/null
     ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
   fi
-  "$ISCC" /Qp "/DAppVersion=$VERSION" "/DNumericVersion=$NUMERIC" \
+  # MSYS2_ARG_CONV_EXCL: Git Bash would otherwise take /D… for a path and rewrite it.
+  MSYS2_ARG_CONV_EXCL='*' "$ISCC" /Qp "/DAppVersion=$VERSION" "/DNumericVersion=$NUMERIC" \
     "/DSourceDir=$(cygpath -w "$TREE")" "/DOutputDir=$(cygpath -w "$OUT/installer")" \
     "/DIconFile=$(cygpath -w "$ROOT/windows/Memoreei/Memoreei.ico")" \
     "$(cygpath -w "$ROOT/windows/Memoreei.iss")"
