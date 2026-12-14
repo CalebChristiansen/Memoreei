@@ -12,16 +12,17 @@ from memoreei.storage.database import Database
 
 SOURCE_PREFIX = "email"
 # The mail app each kind of account is read from, as people call it.
-APPS = {"apple_mail": "Apple Mail"}
+APPS = {"apple_mail": "Apple Mail", "imap": "IMAP"}
 
 
 @dataclass
 class Account:
     id: int
-    kind: str            # 'apple_mail'
+    kind: str            # 'apple_mail' or 'imap'
     address: str
     label: str | None
-    location: str        # apple_mail: the account's folder under ~/Library/Mail/V*/
+    location: str        # apple_mail: the account's folder under ~/Library/Mail/V*/;
+                         # imap: imap://<address>@<host>
     index_bulk: bool
     include_drafts: bool
     added_at: int
@@ -34,6 +35,8 @@ class Account:
 
     @property
     def app(self) -> str:
+        if self.kind == "imap":
+            return "Gmail" if self.location.endswith("@imap.gmail.com") else "IMAP"
         return APPS.get(self.kind, self.kind)
 
     @property
@@ -98,6 +101,9 @@ async def remove_account(db: Database, account: Account, delete_mail: bool = Fal
     await conn.execute("DELETE FROM mail_seen WHERE account_id = ?", (account.id,))
     await conn.execute("DELETE FROM mail_accounts WHERE id = ?", (account.id,))
     await conn.commit()
+    from memoreei.connectors.mail.sync import forget_imap_password
+
+    await forget_imap_password(account)
     deleted = 0
     if delete_mail:
         for source in await db.list_sources():

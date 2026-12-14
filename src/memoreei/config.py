@@ -275,6 +275,8 @@ def _load_secrets(*, replace: bool) -> None:
             os.environ.pop(name, None)
     _from_vault.clear()
     for name, value in stored.items():
+        if name.startswith(vault.UNSHARED_PREFIXES):
+            continue  # read by their own connector, never handed to child processes
         if name in _process_env_keys or (not replace and name in os.environ):
             continue
         os.environ[name] = value
@@ -289,7 +291,8 @@ def current_settings() -> dict[str, str]:
 
     load_env()
     values = parse_env_vars(read_env_lines(config_env_path()))
-    values.update(vault.read_secrets(_db_path()))
+    values.update({k: v for k, v in vault.read_secrets(_db_path()).items()
+                   if not k.startswith(vault.UNSHARED_PREFIXES)})
     return values
 
 

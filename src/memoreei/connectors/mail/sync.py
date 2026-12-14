@@ -1,6 +1,7 @@
 """Email accounts, into memory: new mail stored, mail the app no longer has marked.
 
-Each account's mail is read by its kind's reader (today only Apple Mail's files) and
+Each account's mail is read by its kind's reader (Apple Mail's files, or IMAP with an
+App Password) and
 stored one thread per source, ``email:<address>:<thread>``, so get_context returns the
 thread. A message the mail app keeps twice (in two mailboxes) is stored once.
 """
@@ -17,7 +18,7 @@ from ulid import ULID
 
 from memoreei import marks
 from memoreei.connectors.mail import accounts as store
-from memoreei.connectors.mail import apple_mail
+from memoreei.connectors.mail import apple_mail, imap
 from memoreei.connectors.mail.accounts import SOURCE_PREFIX, Account
 from memoreei.connectors.mail.apple_mail import MailUnavailable
 from memoreei.connectors.mail.message import ParsedMail, parse, thread_subject
@@ -124,6 +125,8 @@ async def sync_account(db: Database, embedder: Any, account: Account,
     arriving at once rather than after minutes of walking a big mailbox; what went is
     settled once the walk is over.
     """
+    if account.kind == "imap":
+        return await _sync_imap(db, embedder, account)
     if account.kind != "apple_mail":
         raise MailUnavailable(f"memoreei can't read {account.kind!r} accounts yet.")
     store_path = await asyncio.to_thread(apple_mail.store_dir, home)
@@ -176,6 +179,92 @@ async def sync_account(db: Database, embedder: Any, account: Account,
                 bar.update(len(chunk))
     finally:
         PROGRESS.pop(account.id, None)
+
+    present |= {seen[f] for f in seen if f in current}
+    vanished = [f for f in seen if f not in current]
+    if vanished:
+        counts.update(await _settle_gone(db, account, [seen[f] for f in vanished], present, held))
+        await store.forget_files(db, account.id, vanished)
+    return counts
+
+
+def _imap_password(account: Account) -> str:
+    from memoreei.config import get_config
+    from memoreei.storage import vault
+
+    password = vault.read_secrets(get_config().db_path).get(imap.secret_name(account.id))
+    if not password:
+        raise MailUnavailable(f"There's no App Password for {account.address}. Remove the account "
+                              "and add it again with one.")
+    return password
+
+
+def _parse_fetched(fetched: list[imap.Fetched]) -> list[tuple[imap.Fetched, ParsedMail | None]]:
+    out = []
+    for f in fetched:
+        try:
+            out.append((f, parse(f.raw)))
+        except (ValueError, LookupError):
+            out.append((f, None))
+    return out
+
+
+async def _sync_imap(db: Database, embedder: Any, account: Account) -> dict[str, int]:
+    """New mail over IMAP, newest first, a batch at a time; then what left All Mail."""
+    password = await asyncio.to_thread(_imap_password, account)
+    session = await asyncio.to_thread(imap.Session, imap.host_of(account.location), account.address, password)
+    counts = {"synced": 0, "skipped_bulk": 0, "duplicates": 0, "marked": 0, "removed": 0}
+    progress = PROGRESS[account.id] = {"stored": 0, "looked": 0}
+    try:
+        mailbox = await asyncio.to_thread(session.mailbox)
+        validity, uids = await asyncio.to_thread(session.uids, mailbox)
+        seen = await store.seen_files(db, account.id)
+        held = await store.held_messages(db, account)
+        known = set(held)
+        present: set[str] = set()
+        current = {f"{validity}/{u}" for u in uids}
+        new = sorted((u for u in uids if f"{validity}/{u}" not in seen), reverse=True)
+        progress["looked"] = len(current) - len(new)
+        mailbox_name = "All Mail" if mailbox != "INBOX" else "INBOX"
+        for start in range(0, len(new), imap.FETCH_BATCH):
+            batch = new[start:start + imap.FETCH_BATCH]
+            fetched = await asyncio.to_thread(session.fetch, batch)
+            parsed_all = await asyncio.to_thread(_parse_fetched, fetched)
+            items: list[MemoryItem] = []
+            seen_now: list[tuple[str, str]] = []
+            for f, parsed in parsed_all:
+                key = f"{validity}/{f.uid}"
+                if parsed is None:
+                    seen_now.append((key, ""))
+                    continue
+                seen_now.append((key, parsed.message_id))
+                if "\\Draft" in f.labels and not account.include_drafts:
+                    continue  # looked at, not kept; read again if drafts are turned on
+                present.add(parsed.message_id)
+                if parsed.message_id in known:
+                    counts["duplicates"] += 1
+                    continue
+                if parsed.bulk and not account.index_bulk:
+                    counts["skipped_bulk"] += 1
+                    continue
+                known.add(parsed.message_id)
+                info = {"conversation-id": f.thread, "remote-id": f.uid, "date-received": f.received}
+                item = to_memory_item(account, parsed, info, mailbox_name)
+                if f.labels:
+                    item.metadata["labels"] = [lb for lb in f.labels if lb not in ("\\Draft",)]
+                items.append(item)
+            if items:
+                embeddings = await embedder.embed([i.content for i in items])
+                for item, emb in zip(items, embeddings):
+                    item.embedding = emb
+                await db.bulk_insert(items)
+                counts["synced"] += len(items)
+            await store.mark_seen(db, account.id, seen_now)
+            progress["stored"] = counts["synced"]
+            progress["looked"] += len(batch)
+    finally:
+        PROGRESS.pop(account.id, None)
+        await asyncio.to_thread(session.close)
 
     present |= {seen[f] for f in seen if f in current}
     vanished = [f for f in seen if f not in current]
@@ -262,3 +351,32 @@ async def change_account(db: Database, account: Account, *, label: str | None = 
 async def bulk_held(db: Database, account: Account) -> int:
     """How many bulk messages are kept from an account: what turning bulk off deletes."""
     return sum(1 for h in (await store.held_messages(db, account)).values() if h["bulk"])
+
+
+async def add_imap_account(db: Database, address: str, password: str, label: str | None = None,
+                           host: str = imap.GMAIL_HOST) -> Account:
+    """Sign in once to prove the App Password works, then keep the account and its
+    password (in the vault, by the account's id). Raises MailUnavailable saying what to
+    do when the sign-in fails, and keeps nothing then."""
+    from memoreei.config import get_config
+    from memoreei.storage import vault
+
+    address = address.strip().lower()
+    if "@" not in address:
+        raise MailUnavailable(f"{address!r} isn't an email address.")
+    password = imap.clean_password(password)
+    if not password:
+        raise MailUnavailable("Enter the account's App Password.")
+    await asyncio.to_thread(imap.check, address, password, host)
+    account = await store.add_account(db, "imap", address, imap.location_for(address, host), label or None)
+    await asyncio.to_thread(vault.write_secrets, get_config().db_path, {imap.secret_name(account.id): password})
+    return account
+
+
+async def forget_imap_password(account: Account) -> None:
+    """With its account: the App Password is only for reading that account."""
+    from memoreei.config import get_config
+    from memoreei.storage import vault
+
+    if account.kind == "imap":
+        await asyncio.to_thread(vault.write_secrets, get_config().db_path, {imap.secret_name(account.id): ""})

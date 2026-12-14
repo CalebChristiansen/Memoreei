@@ -28,6 +28,10 @@ CREATE TABLE IF NOT EXISTS secrets (
 )
 """
 
+# Secrets kept per item rather than per setting (an email account's App Password, by
+# its id): never loaded into the environment, and not settings to show.
+UNSHARED_PREFIXES: tuple[str, ...] = ("MAIL_PASSWORD_",)
+
 SECRET_VARS: frozenset[str] = frozenset(
     {name for c in CONNECTORS.values() for name, _label, secret, *_ in c["vars"] if secret}
     | {"OPENAI_API_KEY", "GMAIL_PASSWORD"}  # the embedding key; Gmail's older name

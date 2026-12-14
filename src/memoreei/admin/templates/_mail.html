@@ -2,7 +2,7 @@
     A button says it's working the moment it's pressed (.idle/.busy), and the card takes one request at a time. -#}
 <section class="card list-card" id="email">
   <h2>Accounts</h2>
-  <p class="caption sub">Choose which of Apple Mail's accounts to read. Nothing changes in Mail.</p>
+  <p class="caption sub">{% if mail_on_mac %}Choose which of Apple Mail's accounts to read, or add a Gmail account with an App Password. Nothing changes in Mail.{% else %}Add each Gmail account with an App Password. Memoreei only reads; nothing changes in Gmail.{% endif %}</p>
   {% if mail_error %}<p class="bad" role="alert">{{ mail_error }}</p>{% endif %}
   {% if mail_notice %}<p class="ok" role="status">{{ mail_notice }}</p>{% endif %}
   <ul class="rows">
@@ -63,12 +63,32 @@
     {% endfor %}
     {% if mail_found_error %}
     <li><div class="what"><span class="muted">Apple Mail's accounts show here once Memoreei has Full Disk Access.</span></div></li>
-    {% elif not mail_accounts and not mail_found %}
-    <li><div class="what"><span class="muted">
-      {%- if mail_on_mac %}Apple Mail has no accounts on this Mac yet. Add yours in Mail (Mail → Add Account), let it
-      download, and they show up here.
-      {%- else %}Memoreei reads email from the mail app on the computer it runs on. So far that's Apple Mail, on a Mac.
-      {%- endif %}</span></div></li>
+    {% elif not mail_accounts and not mail_found and mail_on_mac %}
+    <li><div class="what"><span class="muted">Apple Mail has no accounts on this Mac yet. Add yours in Mail (Mail → Add Account), let it
+      download, and they show up here. Or add a Gmail account below.</span></div></li>
     {% endif %}
   </ul>
+  <details class="add-imap"{% if not mail_on_mac and not mail_accounts or imap_address %} open{% endif %}>
+    <summary>Add a Gmail account</summary>
+    <form hx-post="/admin/sources/email/add-imap" hx-target="#email" hx-swap="outerHTML" hx-sync="#email:drop"
+      hx-disabled-elt="find button" autocomplete="off">
+      <p class="caption">Gmail needs an <b>App Password</b> for this, not your Google password: make one at
+        <a href="{{ app_passwords_url }}" target="_blank" rel="noopener">myaccount.google.com/apppasswords</a>
+        (it needs 2-Step Verification) and paste its 16 letters here. Memoreei reads All Mail, sent mail included,
+        and never changes anything. Add as many accounts as you like, one at a time.</p>
+      <div class="field">
+        <label for="imap-address">Gmail address</label>
+        <input id="imap-address" name="address" type="email" required value="{{ imap_address or '' }}" placeholder="you@gmail.com">
+      </div>
+      <div class="field">
+        <label for="imap-password">App Password</label>
+        <input id="imap-password" name="password" type="password" required placeholder="abcd efgh ijkl mnop">
+      </div>
+      <div class="field">
+        <label for="imap-label">Name <span class="muted">(optional)</span></label>
+        <input id="imap-label" name="label" maxlength="64" value="{{ imap_label or '' }}" placeholder="Work">
+      </div>
+      <button class="small"><span class="idle">Sign in and read it</span><span class="busy">Signing in…</span></button>
+    </form>
+  </details>
 </section>

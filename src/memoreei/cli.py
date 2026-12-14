@@ -1140,8 +1140,10 @@ def mail_list(ctx: typer.Context) -> None:
     by_location = {a.location: a for a in added}
     found = _mail_found() if sys.platform == "darwin" else []
     if not added and not found:
-        typer.echo("No email accounts. On a Mac, add your accounts to Apple Mail, let it "
-                   "download, then `memoreei mail add <address>`.")
+        typer.echo("No email accounts. Add a Gmail account with an App Password: "
+                   "`memoreei mail add you@gmail.com --app-password`."
+                   + (" Or add your accounts to Apple Mail, let it download, then "
+                      "`memoreei mail add <address>`." if sys.platform == "darwin" else ""))
         return
     for a in added:
         state = f"last read {_fmt_time(a.last_synced_at)}" if a.last_synced_at else "not read yet"
@@ -1164,10 +1166,20 @@ def _messages(n: int) -> str:
 def mail_add(
     address: str = typer.Argument(..., help="The account's address, as `memoreei mail` lists it"),
     label: str = typer.Option(None, "--label", help="What to call it, like Work (default: the address)"),
+    app_password: bool = typer.Option(
+        False, "--app-password",
+        help="Sign in to Gmail directly with an App Password (asked for, not echoed) instead of "
+             "reading Apple Mail. The only way off a Mac."),
 ) -> None:
-    """Read an account Apple Mail has: its mail is stored at the next sync."""
+    """Read an email account: one Apple Mail has, or Gmail with an App Password. Its mail is
+    stored at the next sync."""
+    import sys
+
     from memoreei.connectors.mail.accounts import add_account
 
+    if app_password or sys.platform != "darwin":
+        _mail_add_imap(address, label)
+        return
     matches = [f for f in _mail_found() if (f.address or "").lower() == address.strip().lower()]
     if not matches:
         typer.echo(f"  ✗ Apple Mail has no account {address!r} on this computer. "
@@ -1181,6 +1193,27 @@ def mail_add(
     added = asyncio.run(_run())
     typer.echo(f"  ✓ Reading {added[0].name} from Apple Mail. Its mail is stored at the next "
                "sync (`memoreei sync`, or the server's own round); a big mailbox takes a while.")
+
+
+def _mail_add_imap(address: str, label: str | None) -> None:
+    from memoreei.connectors.mail import add_imap_account
+    from memoreei.connectors.mail.apple_mail import MailUnavailable
+    from memoreei.connectors.mail.imap import APP_PASSWORDS_URL
+
+    typer.echo(f"  Gmail needs an App Password, not your Google password. Make one at {APP_PASSWORDS_URL}")
+    password = typer.prompt("  App Password", hide_input=True)
+
+    async def _run():
+        async with _open_db() as db:
+            return await add_imap_account(db, address, password, label)
+
+    try:
+        account = asyncio.run(_run())
+    except MailUnavailable as exc:
+        typer.echo(f"  ✗ {exc}", err=True)
+        raise typer.Exit(1)
+    typer.echo(f"  ✓ Reading {account.name} from Gmail. Its mail is stored at the next sync "
+               "(`memoreei sync`, or the server's own round); a big mailbox takes a while.")
 
 
 @mail_app.command(name="remove")
