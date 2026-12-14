@@ -15,6 +15,12 @@ The sealed form, as Chromium's os_crypt writes it:
     macOS    v10, 1003 iterations, password from the Keychain (Signal Safe Storage)
     Linux    1 iteration; v11 takes its password from the keyring, v10 is b"peanuts"
 
+Windows seals it another way: Chromium keeps a random AES-256 key in ``Local State``
+(``os_crypt.encrypted_key``, base64 of b"DPAPI" and the key sealed by DPAPI for the
+signed-in Windows account), and ``encryptedKey`` is b"v10", a 12-byte nonce, then
+AES-256-GCM. DPAPI opens only for that account, with no prompt: as on Linux, choosing to
+connect Signal is the consent.
+
 What comes out is 64 hex characters, used as a raw SQLCipher key. Started with
 --password-store=basic (no keyring at all), Signal 8 writes that key unsealed, as
 ``key``, the way every Signal did before 2024.
@@ -70,6 +76,8 @@ def read_db_key(signal_dir: Path) -> str:
 
     if sys.platform == "darwin":
         return unseal(sealed, [_keychain_password()], iterations=1003)
+    if sys.platform == "win32":
+        return unseal_gcm(sealed, _windows_master_key(signal_dir))
     backend = str(config.get("safeStorageBackend") or "")
     return unseal(sealed, _linux_passwords(sealed[:3], backend), iterations=1)
 
@@ -94,6 +102,64 @@ def unseal(sealed: bytes, passwords: list[bytes], iterations: int) -> str:
         "The password in the keyring doesn't open Signal Desktop's database key. "
         "Was Signal set up under a different keyring?"
     )
+
+
+def unseal_gcm(sealed: bytes, master: bytes) -> str:
+    """Windows: b"v10" + nonce (12) + AES-256-GCM ciphertext and tag, under Local State's key."""
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    if sealed[:3] != b"v10" or len(sealed) < 3 + 12 + 16:
+        raise KeyUnavailable("Signal Desktop's database key isn't in a form Memoreei knows.")
+    try:
+        plain = AESGCM(master).decrypt(sealed[3:15], sealed[15:], None)
+    except (InvalidTag, ValueError):
+        raise KeyUnavailable("Signal Desktop's key doesn't open with this Windows account's. "
+                             "Was Signal set up by another Windows user?") from None
+    return _checked(plain)
+
+
+def _windows_master_key(signal_dir: Path) -> bytes:
+    """Local State's AES key, unsealed by DPAPI for the Windows account this runs as."""
+    import base64
+
+    try:
+        state = json.loads((signal_dir / "Local State").read_text(encoding="utf-8"))
+        sealed = base64.b64decode(state["os_crypt"]["encrypted_key"])
+    except FileNotFoundError:
+        raise KeyUnavailable("Signal Desktop's Local State file is missing. Open Signal Desktop once, "
+                             "then try again.") from None
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise KeyUnavailable(f"Can't read Signal Desktop's Local State ({type(exc).__name__}).") from None
+    if not sealed.startswith(b"DPAPI"):
+        raise KeyUnavailable("Signal Desktop's key isn't sealed in a way Memoreei knows.")
+    key = dpapi_unprotect(sealed[5:])
+    if len(key) != 32:
+        raise KeyUnavailable("Signal Desktop's key isn't in a form Memoreei knows.")
+    return key
+
+
+def dpapi_unprotect(blob: bytes) -> bytes:
+    """CryptUnprotectData, for the current Windows account, with no prompt."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Blob(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+    buf = ctypes.create_string_buffer(blob, len(blob))
+    blob_in = Blob(len(blob), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+    blob_out = Blob()
+    crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32")
+    if not crypt32.CryptUnprotectData(ctypes.byref(blob_in), None, None, None, None, 0x1,  # UI_FORBIDDEN
+                                      ctypes.byref(blob_out)):
+        raise KeyUnavailable("Windows wouldn't unseal Signal Desktop's key for this account "
+                             f"(error {ctypes.get_last_error()}).")
+    try:
+        return ctypes.string_at(blob_out.pbData, blob_out.cbData)
+    finally:
+        kernel32.LocalFree(blob_out.pbData)
 
 
 def _checked(key: bytes) -> str:

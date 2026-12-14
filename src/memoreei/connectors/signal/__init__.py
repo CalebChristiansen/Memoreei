@@ -34,13 +34,14 @@ def signal_dir() -> Path:
         return Path(override).expanduser()
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Application Support" / "Signal"
+    if sys.platform == "win32":
+        return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "Signal"
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "Signal"
 
 
 def app_present() -> bool:
-    """Whether Signal Desktop has been set up here. Windows keeps its key with DPAPI,
-    which nothing here reads, so it isn't offered there."""
-    return sys.platform != "win32" and (signal_dir() / "config.json").exists()
+    """Whether Signal Desktop has been set up here."""
+    return (signal_dir() / "config.json").exists()
 
 
 def _db_path() -> Path:

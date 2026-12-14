@@ -193,6 +193,62 @@ def test_linux_without_a_keyring(tmp_path, monkeypatch):
     assert read_db_key(v10) == KEY and read_db_key(basic) == KEY
 
 
+def _seal_windows(key: str, master: bytes) -> str:
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    nonce = b"n" * 12
+    return (b"v10" + nonce + AESGCM(master).encrypt(nonce, key.encode(), None)).hex()
+
+
+def _local_state(folder: Path, sealed_master: bytes) -> None:
+    import base64
+
+    (folder / "Local State").write_text(json.dumps(
+        {"os_crypt": {"encrypted_key": base64.b64encode(b"DPAPI" + sealed_master).decode()}}))
+
+
+def test_windows_dpapi_then_gcm(tmp_path, monkeypatch):
+    master = bytes(range(32))
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(keys_module, "dpapi_unprotect", lambda blob: blob[::-1])  # a stand-in seal
+    folder = _config(tmp_path / "s", encryptedKey=_seal_windows(KEY, master))
+    _local_state(folder, master[::-1])
+    assert read_db_key(folder) == KEY
+
+
+def test_windows_another_accounts_key_says_so(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(keys_module, "dpapi_unprotect", lambda blob: blob)
+    folder = _config(tmp_path / "s", encryptedKey=_seal_windows(KEY, b"k" * 32))
+    _local_state(folder, b"x" * 32)
+    with pytest.raises(KeyUnavailable, match="another Windows user"):
+        read_db_key(folder)
+
+
+def test_windows_without_local_state(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    folder = _config(tmp_path / "s", encryptedKey=_seal_windows(KEY, b"k" * 32))
+    with pytest.raises(KeyUnavailable, match="Local State"):
+        read_db_key(folder)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the real DPAPI")
+def test_windows_dpapi_round_trip():
+    import ctypes
+    from ctypes import wintypes
+
+    class Blob(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+    secret = bytes(range(32))
+    buf = ctypes.create_string_buffer(secret, len(secret))
+    blob_in, blob_out = Blob(len(secret), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char))), Blob()
+    assert ctypes.windll.crypt32.CryptProtectData(ctypes.byref(blob_in), None, None, None, None, 0,
+                                                  ctypes.byref(blob_out))
+    sealed = ctypes.string_at(blob_out.pbData, blob_out.cbData)
+    assert keys_module.dpapi_unprotect(sealed) == secret
+
+
 def test_mac_asks_the_keychain(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(keys_module, "_keychain_password", lambda: b"from-the-keychain")
@@ -230,7 +286,7 @@ def test_offered_only_where_signal_desktop_is(tmp_path, monkeypatch):
     monkeypatch.setenv("SIGNAL_DIR", str(tmp_path / "Signal"))
     assert not signal_pkg.app_present()
     _config(tmp_path / "Signal", key=KEY)
-    assert signal_pkg.app_present() == (sys.platform != "win32")
+    assert signal_pkg.app_present()
 
 
 # ── What becomes a memoreei ──────────────────────────────────────────────────
