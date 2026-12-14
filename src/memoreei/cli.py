@@ -233,15 +233,21 @@ def _exit_with_parent() -> None:
 
     from memoreei.config import pid_alive, stop_self
 
+    def say(text: str) -> None:
+        try:
+            typer.echo(text, err=True)
+        except (OSError, ValueError):
+            pass  # stderr was the app's pipe, and went with it: stop anyway
+
     def watch() -> None:
         # Windows never re-parents an orphan, so there the parent's own death is the sign.
         while os.getppid() == int(parent) and pid_alive(int(parent)):
             if stop_file and os.path.exists(stop_file):
-                typer.echo("memoreei: the Memoreei app asked the server to stop", err=True)
+                say("memoreei: the Memoreei app asked the server to stop")
                 stop_self()
                 return
             time.sleep(1 if stop_file else 2)
-        typer.echo("memoreei: the Memoreei app has gone; stopping", err=True)
+        say("memoreei: the Memoreei app has gone; stopping")
         stop_self()
 
     threading.Thread(target=watch, name="parent-watch", daemon=True).start()
