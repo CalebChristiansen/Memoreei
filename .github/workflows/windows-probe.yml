@@ -1,0 +1,47 @@
+name: Windows probe
+
+# Investigation only: does memoreei install, test and serve on Windows today?
+on:
+  push:
+    branches: [claude/project-thread-j74n3v]
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Import
+        run: python -c "import memoreei, sqlcipher3, fastembed; print('OK')"
+      - name: Tests (all, report only)
+        continue-on-error: true
+        run: python -m pytest -q -p no:cacheprovider -rf --tb=line 2>&1 | tail -150
+      - name: Smoke (import, key, serve, search, dashboard)
+        run: |
+          set -x
+          export MEMOREEI_HOME="$RUNNER_TEMP/home" PYTHONUTF8=1
+          mem() { python -m memoreei "$@"; }
+          mem import json data/samples/printer_conspiracy.jsonl \
+            --content-field text --sender-field sender --timestamp-field ts --source-label printer_conspiracy
+          KEY=$(mem key create smoke | grep -o 'mem_[A-Za-z0-9_-]*' | head -1)
+          [ -n "$KEY" ]
+          ls -la "$MEMOREEI_HOME"
+          python -m memoreei serve --http --host 127.0.0.1 --port 3697 >"$RUNNER_TEMP/serve.log" 2>&1 &
+          for _ in $(seq 1 240); do curl -s -o /dev/null http://127.0.0.1:3697/mcp && break; sleep 0.5; done
+          call() { curl -sf http://127.0.0.1:3697/mcp -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d "$1"; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3697/mcp); echo "no key: $code"
+          call '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | grep -q search_memoreei || { cat "$RUNNER_TEMP/serve.log"; exit 1; }
+          r=$(call '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"search_memoreei","arguments":{"query":"the printer is plotting against us","limit":3}}}')
+          echo "$r" | grep -q printer_conspiracy || { echo "$r"; cat "$RUNNER_TEMP/serve.log"; exit 1; }
+          echo "admin: $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3697/admin/)"
+          mem status || true
+          mem service install || true
+          cat "$RUNNER_TEMP/serve.log" | tail -40
