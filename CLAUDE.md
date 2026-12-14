@@ -47,9 +47,10 @@ src/memoreei/
 ```
 
 ## Key Paths
-- **Home:** `~/.local/share/memoreei` on Linux, `~/Library/Application Support/Memoreei` on macOS, `~/.memoreei` elsewhere (or `--home` / `MEMOREEI_HOME`): `config.env` (settings) + `memoreei.db` (encrypted; sources' secrets too) + usually `memoreei.key`
+- **Home:** `~/.local/share/memoreei` on Linux, `~/Library/Application Support/Memoreei` on macOS, `%LOCALAPPDATA%\Memoreei` on Windows, `~/.memoreei` elsewhere (or `--home` / `MEMOREEI_HOME`): `config.env` (settings) + `memoreei.db` (encrypted; sources' secrets too) + usually `memoreei.key`
 - **Database key:** `MEMOREEI_DB_KEY` › `memoreei.key` beside the db (mode 600) › GNOME Keyring/KWallet (item "Memoreei database key"). New keys go to the keyring on a Linux desktop with it unlocked, else the file (Mac included, until a Developer ID). Open memoreei.db only through `storage.key.connect` / `connect_async`; plain `sqlite3` sees noise. Tests keep the key in a file beside each test db (conftest `no_keyring`)
 - **Mac app:** `macos/` (Swift menu-bar app, build script, lock file); see `macos/README.md`
+- **Windows app:** `windows/` (C# tray app, build script, Inno Setup installer, lock file, smoke test); see `windows/README.md`
 - **Linux packages:** `linux/` (.deb, .rpm, tarball of one `/opt/memoreei` tree; build, lock, smoke test); see `linux/README.md`
 - **Dashboard:** `src/memoreei/admin/` (`/admin`, Jinja + htmx; loopback-only and `ssh -L` for a headless box, unless it has a password and "from anywhere" is on: then also the LAN and the public listener, to the password. The rules are in `admin/auth.py` and `admin/account.py`)
 - **Dev config:** a `.env` in the checkout overrides `config.env` while you work here
