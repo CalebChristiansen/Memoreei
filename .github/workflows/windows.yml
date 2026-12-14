@@ -7,13 +7,6 @@ name: Windows app
 on:
   workflow_call:
   workflow_dispatch:
-  push:
-    branches: [claude/project-thread-j74n3v]
-    paths:
-      - "windows/**"
-      - "src/**"
-      - "pyproject.toml"
-      - ".github/workflows/windows.yml"
   pull_request:
     paths:
       - "windows/**"
