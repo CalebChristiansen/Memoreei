@@ -7,6 +7,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-13
+
 Memoreei for Windows: an installer, a tray app, and Gmail and Signal on Windows.
 
 ### Added
@@ -722,7 +724,8 @@ published: its release tests failed on a fresh install, against mcp 2.x.)
 - FastEmbed offline embeddings (ONNX)
 - Movie Ring and Contact Dossier example apps
 
-[Unreleased]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.4...HEAD
+[0.5.4]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/CalebChristiansen/Memoreei/compare/v0.5.0...v0.5.1
