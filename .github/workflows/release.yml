@@ -28,10 +28,10 @@ jobs:
       - name: Run tests
         run: pytest -x -q
 
-  # After the DMGs and the Linux packages build as well: a release is PyPI, both DMGs
-  # and the six Linux files, or nothing.
+  # After the DMGs, the Windows installer and the Linux packages build as well: a release
+  # is PyPI, both DMGs, the installer and the six Linux files, or nothing.
   publish:
-    needs: [test, macos, linux]
+    needs: [test, macos, windows, linux]
     runs-on: ubuntu-latest
     environment: pypi
 
@@ -56,12 +56,16 @@ jobs:
     needs: test
     uses: ./.github/workflows/macos.yml
 
+  windows:
+    needs: test
+    uses: ./.github/workflows/windows.yml
+
   linux:
     needs: test
     uses: ./.github/workflows/linux.yml
 
   github-release:
-    needs: [publish, macos, linux]
+    needs: [publish, macos, windows, linux]
     runs-on: ubuntu-latest
 
     steps:
@@ -76,6 +80,10 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
+          name: Memoreei-Setup-x64.exe
+
+      - uses: actions/download-artifact@v4
+        with:
           pattern: linux-*
           merge-multiple: true
 
@@ -86,6 +94,7 @@ jobs:
           prerelease: ${{ contains(github.ref_name, 'rc') }}
           files: |
             Memoreei-*.dmg
+            Memoreei-Setup-x64.exe
             memoreei_*.deb
             memoreei-*.rpm
             memoreei-*-linux-*.tar.gz

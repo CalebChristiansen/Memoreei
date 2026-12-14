@@ -215,10 +215,12 @@ def serve(
 
 
 def _exit_with_parent() -> None:
-    """Under Memoreei.app, stop when the app does, even if it crashed.
+    """Under the Memoreei app, stop when the app does, even if it crashed.
 
     The app sets MEMOREEI_PARENT_PID. Were the server to outlive it, it would hold the
-    port and the app's next start would find it taken.
+    port and the app's next start would find it taken. The Windows app also sets
+    MEMOREEI_STOP_FILE and creates that file to ask for a clean stop: Windows has no
+    SIGTERM to send a process without a console.
     """
     import os
     import threading
@@ -227,13 +229,18 @@ def _exit_with_parent() -> None:
     parent = os.environ.get("MEMOREEI_PARENT_PID")
     if not parent or not parent.isdigit():
         return
+    stop_file = os.environ.get("MEMOREEI_STOP_FILE")
 
     from memoreei.config import pid_alive, stop_self
 
     def watch() -> None:
         # Windows never re-parents an orphan, so there the parent's own death is the sign.
         while os.getppid() == int(parent) and pid_alive(int(parent)):
-            time.sleep(2)
+            if stop_file and os.path.exists(stop_file):
+                typer.echo("memoreei: the Memoreei app asked the server to stop", err=True)
+                stop_self()
+                return
+            time.sleep(1 if stop_file else 2)
         typer.echo("memoreei: the Memoreei app has gone; stopping", err=True)
         stop_self()
 

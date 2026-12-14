@@ -1,0 +1,52 @@
+name: Windows app
+
+# Builds Memoreei-Setup-x64.exe (the tray app, its bundled server and the install wizard),
+# then smoke-tests the server, the tray app and the installer on the same runner. Called by
+# release.yml on a tag (which attaches the installer to the GitHub Release); run it by
+# hand, or on a pull request that touches the app, to get it as a workflow artifact.
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-j74n3v]
+    paths:
+      - "windows/**"
+      - "src/**"
+      - "pyproject.toml"
+      - ".github/workflows/windows.yml"
+  pull_request:
+    paths:
+      - "windows/**"
+      - "pyproject.toml"
+      - ".github/workflows/windows.yml"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+
+      - uses: actions/setup-python@v5  # for the smoke test only: the app brings its own
+        with:
+          python-version: "3.12"
+
+      - name: Check the lock still satisfies pyproject.toml
+        run: windows/lock.sh --check
+
+      - name: Build
+        run: windows/build.sh --installer
+
+      - name: Smoke test (serve, search, tray app, install, uninstall)
+        run: python windows/smoke_test.py windows/build/Memoreei windows/build/installer/Memoreei-Setup-x64.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Memoreei-Setup-x64.exe
+          path: windows/build/installer/Memoreei-Setup-x64.exe
+          if-no-files-found: error
+          compression-level: 0  # already compressed

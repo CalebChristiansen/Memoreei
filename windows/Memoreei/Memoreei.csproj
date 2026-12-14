@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The tray app. .NET Framework 4.8 is part of every Windows 10 and 11, so the exe is
+       small and needs no runtime installed beside it. Built by windows/build.sh. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>Memoreei</AssemblyName>
+    <RootNamespace>Memoreei</RootNamespace>
+    <ApplicationIcon>Memoreei.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Product>Memoreei</Product>
+    <Company>Memoreei</Company>
+    <Description>Memoreei</Description>
+    <Copyright>MIT License</Copyright>
+    <Version>0.0.0</Version>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Memoreei.ico" LogicalName="Memoreei.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+</Project>
