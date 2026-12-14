@@ -36,14 +36,15 @@ Pick one. Each is the whole server; they differ in how it's packaged.
 | You have | Get | Includes |
 |---|---|---|
 | a Mac | [Memoreei.app](#on-a-mac-memoreeiapp) | Python, the search model, a menu-bar app, iMessage |
+| Windows 10 or 11 | [the installer](#on-windows-the-installer) | Python, the search model, a tray app, Gmail and Signal |
 | Linux | [a .deb, .rpm or tarball](#on-linux-a-package) | Python, the search model, a user service |
 | anything else | `pip install memoreei` ([below](#anywhere-else-pip)) | Python 3.10 or newer, which you bring |
 
 Everything Memoreei knows lives in one home directory: `config.env` for settings,
 `memoreei.db` for the memories and the credentials, encrypted, and usually
 `memoreei.key`, its key ([Privacy](#privacy)). That's `~/Library/Application
-Support/Memoreei` on macOS, `~/.local/share/memoreei` on Linux and `~/.memoreei`
-elsewhere. Point it somewhere else with `--home <dir>` or `MEMOREEI_HOME`.
+Support/Memoreei` on macOS, `%LOCALAPPDATA%\Memoreei` on Windows,
+`~/.local/share/memoreei` on Linux and `~/.memoreei` elsewhere. Point it somewhere else with `--home <dir>` or `MEMOREEI_HOME`.
 
 ### On a Mac: Memoreei.app
 
@@ -76,6 +77,35 @@ Data is in `~/Library/Application Support/Memoreei`, logs in `~/Library/Logs/Mem
 (**Show Log** in the menu). A pip-installed `memoreei` on the same Mac shares that data,
 so `memoreei key list` in Terminal shows the app's keys. Don't run both servers at once;
 the app will tell you if you try.
+
+### On Windows: the installer
+
+1. **Download** `Memoreei-Setup-x64.exe` from the [latest release](https://github.com/CalebChristiansen/Memoreei/releases/latest).
+   Windows 10 (1809) or 11; on Windows on Arm it runs under emulation.
+2. **Run it.** It isn't signed yet, so SmartScreen says *Windows protected your PC*:
+   choose **More info**, then **Run anyway**. Once per download. It installs for you
+   alone, with no administrator prompt, into `%LOCALAPPDATA%\Programs\Memoreei`.
+   Ticking *Add the memoreei command to PATH* gives you the CLI in a terminal.
+3. **The welcome window** says where Memoreei lives (the notification area, by the
+   clock) and asks whether to start it when you sign in.
+4. **The firewall.** Next, Windows asks whether *Memoreei Server* may communicate on your
+   networks: **Allow** on private networks if your phone or another computer at home
+   should reach it. Memoreei Cloud and this computer's own apps work either way.
+5. **The dashboard** opens in your browser. Add your Gmail accounts under **Sources →
+   Email**, each with a Google App Password ([below](#sources)), and Signal if Signal
+   Desktop is installed. Then create a key under **Connections** for each machine or app
+   that will search.
+
+Memoreei then lives in the notification area. Clicking its icon opens the dashboard; its
+menu also has **Connections…**, **Add Gmail Account…**, **Start at Login**, **Show
+Log** and **Quit**, which stops the server too. There's no Full Disk Access to grant:
+Windows lets your own programs read your own files.
+
+**Updates.** The menu says *Update to X…*. Download the new installer and run it: it
+closes Memoreei, replaces it, and keeps your data.
+
+Data is in `%LOCALAPPDATA%\Memoreei`, the log in its `Logs` folder (**Show Log**).
+Uninstalling asks whether to delete the data too; it keeps it unless you say so.
 
 ### On Linux: a package
 
@@ -411,7 +441,8 @@ and `MEMOREEI_PUBLIC_URL=https://memories.example.com` in `config.env` makes
 | WhatsApp (WhatsApp for Mac, or an iPhone backup) | live, from `ChatStorage.sqlite` | delete for everyone, delete for me, expiry | 🧪 Beta |
 | Signal (Signal Desktop, macOS and Linux) | live, from Signal Desktop's database | delete for everyone, delete for me, expiry | 🧪 Beta |
 | Email from Apple Mail (Gmail, iCloud, any account Mail has; several at once) | live, from Mail's files | mail Mail no longer has | 🧪 Beta |
-| Gmail (IMAP, one account) | live | no | ✅ |
+| Gmail with an App Password (several accounts; how Windows reads Gmail) | live, over IMAP | mail deleted from Gmail | 🧪 Beta |
+| Gmail (IMAP, one account, the older setup) | live | no | ✅ |
 | Discord (bot) | live | no: only a live gateway hears deletions | ✅ |
 | Telegram (bot) | live | no: the Bot API never says | ✅ |
 | Slack (bot) | live | no: only the Events API says | ✅ |
@@ -446,7 +477,8 @@ instead, on any OS. WhatsApp on Windows and Linux is WhatsApp Web, whose local c
 encrypted with a key held by WhatsApp's servers, so there is nothing there to read.
 
 **Signal** is read from Signal Desktop's database on the same computer. Its key is sealed
-by the system keyring (the Keychain on a Mac, GNOME Keyring or KWallet on Linux), so
+by the system keyring (the Keychain on a Mac, GNOME Keyring or KWallet on Linux, DPAPI on
+Windows), so
 connecting reads it once, when you choose *Connect* under Sources, and saves it; a Mac
 asks first. Texts, captions, links, group changes and calls are kept. Reactions and edits
 follow the message they belong to, with both wordings of an edit searchable, and a
@@ -468,8 +500,20 @@ Spam, Trash and Drafts are left out (`memoreei mail set <address> --drafts` keep
 drafts). Newsletters and other bulk mail are kept but rank lower;
 `memoreei mail set <address> --no-bulk` leaves them out. `memoreei mail remove
 <address>` stops reading an account and keeps its mail, unless `--delete-mail`.
-Reading Mail's files needs Full Disk Access, which Memoreei.app has. Linux (Thunderbird)
-and plain IMAP accounts are next.
+Reading Mail's files needs Full Disk Access, which Memoreei.app has.
+
+**Gmail with an App Password** is how memoreei reads Gmail where there's no Apple Mail:
+on Windows, on a server, anywhere. On the Email page, **Add a Gmail account** takes the
+address and an [App Password](https://myaccount.google.com/apppasswords) (Google
+offers them once 2-Step Verification is on; work and school accounts may not have them),
+signs in once to check it, and reads that account's All Mail, sent mail included, with
+Gmail's own threads and labels. Add as many accounts as you like, one at a time; each
+keeps its own password, encrypted in the database, and everything above (names, bulk
+mail, drafts, stopping, deleting) works the same. In a terminal:
+`memoreei mail add you@gmail.com --app-password`. memoreei only reads: nothing is marked
+read, moved or sent. Mail deleted in Gmail is marked here as Apple Mail's is. Changing
+your Google password revokes App Passwords; the account's line then says to add it again.
+Linux (Thunderbird) is next.
 
 **Another memoreei** can send its messages here, so a server (or Memoreei Cloud) can hold
 everything your laptops and desktops read, and answer while they're shut. On this one,

@@ -42,9 +42,11 @@ UninstallDisplayName=Memoreei
 LicenseFile={#SourceDir}\LICENSE.txt
 OutputDir={#OutputDir}
 OutputBaseFilename=Memoreei-Setup-x64
-Compression=lzma2/ultra64
+Compression=lzma2/max
 SolidCompression=yes
-LZMANumBlockThreads=4
+; Compress in a 64-bit process of its own: the 32-bit compiler runs out of memory on
+; 300 MB of Python and model.
+LZMAUseSeparateProcess=yes
 AppMutex=Local\Memoreei.Tray
 CloseApplications=yes
 RestartApplications=no

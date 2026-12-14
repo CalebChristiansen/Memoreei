@@ -7,6 +7,28 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Memoreei for Windows: an installer, a tray app, and Gmail and Signal on Windows.
+
+### Added
+- **Memoreei for Windows.** `Memoreei-Setup-x64.exe` installs per user, with no
+  administrator prompt: a tray app that runs the server (with its own Python and the
+  search model, like the Mac app), Start at login, a welcome window before Windows
+  Firewall asks about *Memoreei Server*, notifications when a chatbot asks to connect,
+  *Update to X…*, and an uninstaller that asks before deleting data. Built and
+  smoke-tested on Windows in CI, and attached to each release.
+- **Gmail with an App Password, several accounts at once.** The Email page has **Add a
+  Gmail account** on every computer: memoreei signs in read-only and reads All Mail, with
+  Gmail's threads and labels, newest first. It is how Windows reads Gmail. Also
+  `memoreei mail add <address> --app-password`.
+- **Signal on Windows.** Signal Desktop's key is unsealed with DPAPI, as Signal sealed it.
+
+### Fixed
+- **Windows:** the Cloud card no longer crashes the dashboard (a date format Windows
+  lacks); checking whether a process is alive no longer sends it Ctrl+C; the server
+  shuts down cleanly when asked rather than being ended; `memoreei open` opens the
+  browser; data lives in `%LOCALAPPDATA%\Memoreei` (a pip install's `~\.memoreei` is
+  pointed out on the dashboard, and never moved); stay awake works.
+
 ## [0.5.3] - 2026-12-06
 
 Reading a big mailbox for the first time no longer freezes the Mac, and the Email page
