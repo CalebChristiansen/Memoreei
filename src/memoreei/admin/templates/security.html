@@ -23,7 +23,7 @@
   <h2>Sign-in by SSO</h2>
   <p><span class="pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>On</span>
   Away from this computer, you sign in with {{ sso.label }}. Signing in lasts a week.{% if local %} On this computer, the
-  one-time link{% if in_app() %} from the menu bar{% else %} (<code>memoreei admin-url</code>){% endif %} still signs you in without it.{% endif %}</p>
+  one-time link{% if in_app() %} from {{ app_menu_short() }}{% else %} (<code>memoreei admin-url</code>){% endif %} still signs you in without it.{% endif %}</p>
   <dl class="facts">
     <dt>Issuer</dt><dd class="mono">{{ sso.issuer }}</dd>
     <dt>Client ID</dt><dd class="mono">{{ sso.client_id }}</dd>
@@ -43,7 +43,7 @@
   <p>Sign-in by SSO is on, so there's no password. Setting one turns SSO off.</p>
   {% elif account.password_hash %}
   <p>Set {{ account.password_set_at|date }}. Signing in with it lasts a week.{% if local %} On this computer, the
-  one-time link{% if in_app() %} from the menu bar{% else %} (<code>memoreei admin-url</code>){% endif %} still signs you in without it.{% endif %}</p>
+  one-time link{% if in_app() %} from {{ app_menu_short() }}{% else %} (<code>memoreei admin-url</code>){% endif %} still signs you in without it.{% endif %}</p>
   {% else %}
   <p>Optional. Without one, the dashboard answers only on this computer, to a one-time link. With one, you can
   also open it from your phone or another computer (switch that on below), and approve chatbots from there.</p>

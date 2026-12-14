@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import sys
 
 import pytest
 from starlette.testclient import TestClient
@@ -475,7 +476,8 @@ def test_setting_up_imessage_writes_config_and_turns_on_auto_sync(server, monkey
     text = config_env_path().read_text()
     assert "IMESSAGE_DB_PATH=~/Library/Messages/chat.db" in text
     assert "AUTO_SYNC=true" in text
-    assert oct(config_env_path().stat().st_mode & 0o777) == "0o600"
+    if sys.platform != "win32":  # Windows keeps it private with the profile's ACL
+        assert oct(config_env_path().stat().st_mode & 0o777) == "0o600"
     assert get_config().auto_sync is True  # the running server sees it without a restart
     assert "Connected" in client.get("/admin/sources").text
 
@@ -622,6 +624,7 @@ def in_app(server, tmp_path, monkeypatch):
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))  # ~ on Windows
     monkeypatch.setenv("MEMOREEI_APP", "1")
     monkeypatch.setenv("MEMOREEI_APP_EXECUTABLE", "/Applications/Memoreei.app/Contents/MacOS/Memoreei")
     monkeypatch.setattr(admin_app.sys, "platform", "darwin")
@@ -677,7 +680,7 @@ def test_app_log_is_the_servers_log_file(server, in_app):
     log.write_text("2026-09-27 09:12:04 INFO first\n2026-09-27 09:27:58 WARNING careful\n")
     text = signed_in(server).get("/admin/log").text
     assert '<span class="warn">2026-09-27 09:27:58 WARNING careful</span>' in text
-    assert "~/Library/Logs/Memoreei/memoreei.log" in text
+    assert "~/Library/Logs/Memoreei/memoreei.log" in text.replace("\\", "/")
 
 
 # ── The status page, set up ──────────────────────────────────────────────────

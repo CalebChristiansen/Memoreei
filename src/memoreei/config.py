@@ -31,12 +31,15 @@ def default_home(platform: str | None = None) -> str:
 
     macOS follows the Mac convention (and is where Memoreei.app looks), so the app and
     the pip-installed CLI share one set of keys and one database. Linux follows XDG,
-    which is where the packages' user unit looks. Elsewhere, a dot directory in the
-    home folder.
+    which is where the packages' user unit looks. Windows keeps it in Local AppData, which
+    doesn't roam (a database that size shouldn't follow a domain login around), and is
+    where the Windows app looks. Elsewhere, a dot directory in the home folder.
     """
     platform = platform or sys.platform
     if platform == "darwin":
         return "~/Library/Application Support/Memoreei"
+    if platform == "win32":
+        return str(Path(_local_appdata()) / "Memoreei")
     if platform.startswith("linux"):
         # The spec says a relative XDG_DATA_HOME is invalid and to be ignored.
         xdg = os.environ.get("XDG_DATA_HOME", "")
@@ -44,12 +47,18 @@ def default_home(platform: str | None = None) -> str:
     return "~/.memoreei"
 
 
+def _local_appdata() -> str:
+    """%LOCALAPPDATA%, or where Windows puts it when the variable is missing."""
+    return os.environ.get("LOCALAPPDATA") or str(Path("~/AppData/Local").expanduser())
+
+
 def legacy_home() -> Path | None:
-    """``~/.memoreei`` on Linux, if it holds data from before 0.4 and isn't in use.
+    """``~/.memoreei`` on Linux (data from before 0.4) or Windows (from before the Windows
+    app), if it holds data and isn't in use.
 
     Nothing moves it: the dashboard says where it is, and the person decides.
     """
-    if not sys.platform.startswith("linux"):
+    if not (sys.platform.startswith("linux") or sys.platform == "win32"):
         return None
     old = Path("~/.memoreei").expanduser()
     if old.resolve() == memoreei_home().resolve():
@@ -71,6 +80,8 @@ def model_cache_dir(platform: str | None = None) -> Path:
         return Path(custom).expanduser()
     if (platform or sys.platform) == "darwin":
         return Path("~/Library/Caches/Memoreei/models").expanduser()
+    if (platform or sys.platform) == "win32":
+        return Path(_local_appdata()) / "Memoreei" / "Cache" / "models"
     xdg = os.environ.get("XDG_CACHE_HOME") or "~/.cache"
     return Path(xdg).expanduser() / "memoreei" / "models"
 
@@ -140,6 +151,44 @@ def record_serving(host: str, port: int, tls: bool) -> None:
     atexit.register(_remove)
 
 
+def pid_alive(pid: int) -> bool:
+    """Whether process *pid* exists. Never signals it: on Windows ``os.kill(pid, 0)``
+    isn't a check but CTRL_C_EVENT, which would stop a console server."""
+    if sys.platform == "win32":
+        import ctypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.get_last_error() == 5  # access denied: alive, someone else's
+        try:
+            code = ctypes.c_ulong()
+            kernel32.GetExitCodeProcess(ctypes.c_void_p(handle), ctypes.byref(code))
+            return code.value == 259  # STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(ctypes.c_void_p(handle))
+    try:
+        os.kill(pid, 0)
+    except PermissionError:
+        return True  # alive, someone else's
+    except OSError:
+        return False
+    return True
+
+
+def stop_self() -> None:
+    """Ask this process to shut down as SIGTERM would, from any thread. On Windows
+    ``os.kill(os.getpid(), SIGTERM)`` is TerminateProcess, with no shutdown at all;
+    raising the signal runs uvicorn's handler instead."""
+    import signal
+
+    if sys.platform == "win32":
+        signal.raise_signal(signal.SIGTERM)
+    else:
+        os.kill(os.getpid(), signal.SIGTERM)
+
+
 def listening() -> tuple[str, int, bool]:
     """(host, port, tls) of the server running from this home, or the configured ones.
 
@@ -155,11 +204,7 @@ def listening() -> tuple[str, int, bool]:
         pid, port = int(rec["pid"]), int(rec["port"])
     except (OSError, ValueError, KeyError, TypeError):
         return configured
-    try:
-        os.kill(pid, 0)
-    except PermissionError:
-        pass  # alive, someone else's
-    except OSError:
+    if not pid_alive(pid):
         return configured
     return str(rec.get("host") or cfg.host), port, bool(rec.get("tls"))
 

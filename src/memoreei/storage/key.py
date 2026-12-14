@@ -330,7 +330,8 @@ def _exclusive(path: str) -> Iterator[None]:
     try:
         import fcntl
     except ImportError:
-        yield
+        with _exclusive_windows(path):
+            yield
         return
     with open(path + ".lock", "w") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
@@ -340,3 +341,28 @@ def _exclusive(path: str) -> Iterator[None]:
             fcntl.flock(f, fcntl.LOCK_UN)
             with contextlib.suppress(FileNotFoundError):
                 os.remove(path + ".lock")
+
+
+@contextlib.contextmanager
+def _exclusive_windows(path: str) -> Iterator[None]:
+    """Windows: a lock on the first byte of the lock file, waiting for it like flock."""
+    try:
+        import msvcrt
+    except ImportError:
+        yield
+        return
+    with open(path + ".lock", "a+b") as f:
+        f.seek(0)
+        while True:
+            try:
+                msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)  # retries for 10 s, then raises
+                break
+            except OSError:
+                continue
+        try:
+            yield
+        finally:
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+    with contextlib.suppress(OSError):
+        os.remove(path + ".lock")

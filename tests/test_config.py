@@ -38,6 +38,8 @@ def test_model_cache_is_per_user_not_tmp(monkeypatch, tmp_path):
     assert cfg_module.model_cache_dir("darwin") == home / "Library/Caches/Memoreei/models"
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
     assert cfg_module.model_cache_dir("linux") == tmp_path / "memoreei/models"
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
+    assert cfg_module.model_cache_dir("win32") == tmp_path / "Local/Memoreei/Cache/models"
     monkeypatch.setenv("FASTEMBED_CACHE_PATH", "/opt/models")  # the app, Docker
     assert cfg_module.model_cache_dir("darwin") == Path("/opt/models")
 
@@ -45,23 +47,28 @@ def test_model_cache_is_per_user_not_tmp(monkeypatch, tmp_path):
 def test_default_home_on_linux_is_xdg_data_home(monkeypatch, tmp_path):
     monkeypatch.delenv("XDG_DATA_HOME", raising=False)
     assert cfg_module.default_home("linux") == "~/.local/share/memoreei"
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
-    assert cfg_module.default_home("linux") == f"{tmp_path}/memoreei"
+    monkeypatch.setenv("XDG_DATA_HOME", "/srv/data")
+    assert cfg_module.default_home("linux") == "/srv/data/memoreei"
     monkeypatch.setenv("XDG_DATA_HOME", "relative/data")  # invalid per the spec: ignored
     assert cfg_module.default_home("linux") == "~/.local/share/memoreei"
 
 
 def test_default_home_is_a_dot_directory_elsewhere():
-    assert cfg_module.default_home("win32") == "~/.memoreei"
+    assert cfg_module.default_home("freebsd") == "~/.memoreei"
+
+
+def test_default_home_on_windows_is_local_appdata(monkeypatch, tmp_path):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    assert Path(cfg_module.default_home("win32")) == tmp_path / "Memoreei"
 
 
 def test_home_without_env_uses_platform_default(monkeypatch):
     monkeypatch.delenv("MEMOREEI_HOME", raising=False)
     monkeypatch.setattr(cfg_module.sys, "platform", "darwin")
-    assert str(cfg_module.memoreei_home()).endswith("Library/Application Support/Memoreei")
+    assert cfg_module.memoreei_home().as_posix().endswith("Library/Application Support/Memoreei")
     monkeypatch.setattr(cfg_module.sys, "platform", "linux")
     monkeypatch.delenv("XDG_DATA_HOME", raising=False)
-    assert str(cfg_module.memoreei_home()).endswith("/.local/share/memoreei")
+    assert cfg_module.memoreei_home().as_posix().endswith("/.local/share/memoreei")
 
 
 def test_reload_picks_up_edited_config_env(isolated_home, monkeypatch):
@@ -281,16 +288,20 @@ def scratch_environ(monkeypatch):
 
 
 def test_home_default_follows_the_platform(scratch_environ, monkeypatch, tmp_path):
-    scratch_environ["HOME"] = str(tmp_path)
+    scratch_environ["HOME"] = scratch_environ["USERPROFILE"] = str(tmp_path)  # ~ on Windows
     scratch_environ.pop("XDG_DATA_HOME", None)
     monkeypatch.setattr(cfg_module.sys, "platform", "linux")
     assert cfg_module.memoreei_home() == tmp_path / ".local/share/memoreei"
     monkeypatch.setattr(cfg_module.sys, "platform", "win32")
+    scratch_environ["LOCALAPPDATA"] = str(tmp_path / "AppData/Local")
+    assert cfg_module.memoreei_home() == tmp_path / "AppData/Local/Memoreei"
+    monkeypatch.setattr(cfg_module.sys, "platform", "freebsd")
     assert cfg_module.memoreei_home() == tmp_path / ".memoreei"
 
 
-def test_legacy_home_is_reported_only_on_linux_with_data(scratch_environ, monkeypatch, tmp_path):
-    scratch_environ["HOME"] = str(tmp_path)
+def test_legacy_home_is_reported_only_on_linux_and_windows_with_data(scratch_environ, monkeypatch, tmp_path):
+    scratch_environ["HOME"] = scratch_environ["USERPROFILE"] = str(tmp_path)
+    scratch_environ["LOCALAPPDATA"] = str(tmp_path / "AppData/Local")
     scratch_environ.pop("XDG_DATA_HOME", None)
     monkeypatch.setattr(cfg_module.sys, "platform", "linux")
     assert cfg_module.legacy_home() is None  # nothing there
@@ -301,6 +312,8 @@ def test_legacy_home_is_reported_only_on_linux_with_data(scratch_environ, monkey
     scratch_environ["MEMOREEI_HOME"] = str(tmp_path / ".memoreei")
     assert cfg_module.legacy_home() is None  # still in use, so not "old"
     del scratch_environ["MEMOREEI_HOME"]
+    monkeypatch.setattr(cfg_module.sys, "platform", "win32")  # pip installs before the app
+    assert cfg_module.legacy_home() == tmp_path / ".memoreei"
     monkeypatch.setattr(cfg_module.sys, "platform", "darwin")
     assert cfg_module.legacy_home() is None
 
@@ -319,6 +332,7 @@ def test_home_flag_beats_env(scratch_environ, tmp_path):
         cfg_module.set_home(None)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes; Windows keeps it private with the profile's ACL")
 def test_ensure_home_creates_private_dir(scratch_environ, tmp_path):
     scratch_environ["MEMOREEI_HOME"] = str(tmp_path / "h")
     home = cfg_module.ensure_home()
