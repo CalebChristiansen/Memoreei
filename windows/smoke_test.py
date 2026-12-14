@@ -168,7 +168,8 @@ def test_installer(setup: Path, work: Path) -> None:
         fail(f"setup exited {r.returncode}", work / "install.log")
     step("the CLI runs from the install")
     cli = subprocess.run(["cmd", "/c", str(target / "bin" / "memoreei.cmd"), "--help"], capture_output=True,
-                         text=True, env=dict(os.environ, MEMOREEI_HOME=str(work / "cli-home")))
+                         text=True, encoding="utf-8", errors="replace",
+                         env=dict(os.environ, MEMOREEI_HOME=str(work / "cli-home")))
     if cli.returncode or "serve" not in cli.stdout:
         fail(f"memoreei --help: {cli.stdout}{cli.stderr}")
     step("uninstall")
