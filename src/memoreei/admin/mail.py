@@ -1,9 +1,12 @@
 """Email (memoreei.connectors.mail) on the dashboard: a row in the Sources page's
 Accounts list like iMessage's, and its page at /admin/sources/email with the accounts
-memoreei reads and the ones the mail app on this computer has that it could.
+memoreei reads, the ones the mail app on this computer has that it could, and a form
+for adding a Gmail account with an App Password (how Windows reads Gmail, and any
+computer without Apple Mail).
 
 The dashboard's side of `memoreei mail`, step for step, through the same functions. An
-account is added from the mail app's own list, never typed in; removing one keeps its mail
+account is added from the mail app's own list, or with an App Password that is checked
+by signing in once before anything is kept; removing one keeps its mail
 unless the person asks to delete it too, and leaving bulk mail out asks first when that
 deletes some.
 """
@@ -15,14 +18,16 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import Response
 
+from memoreei.connectors.mail.imap import APP_PASSWORDS_URL
+
 LABEL_MAX = 64
 # As the catalog describes a connector, for the Accounts row and the page's head.
 EMAIL = {
     "key": "email",
     "short": "Email",
     "icon": "E",
-    "blurb": "Reads the mail Apple Mail has already downloaded, for each account you choose. "
-             "Memoreei never signs in to your accounts, and nothing is sent anywhere.",
+    "blurb": "Reads your mail, for each account you choose: from Apple Mail on a Mac, or "
+             "straight from Gmail with an App Password. Read-only; nothing is sent anywhere.",
 }
 
 
@@ -47,14 +52,11 @@ def _found() -> tuple[list[Any], str | None]:
 
 
 async def email_row() -> dict[str, Any] | None:
-    """Email's row in the Accounts list: on a Mac, as iMessage is, or wherever accounts
-    have been added already."""
-    from memoreei.admin.app import _on_mac
+    """Email's row in the Accounts list: everywhere, since a Gmail account can be read
+    with an App Password on any computer."""
     from memoreei.connectors.mail.accounts import list_accounts
 
     added = await list_accounts(await _db())
-    if not (_on_mac() or added):
-        return None
     return {**EMAIL, "configured": bool(added)}
 
 
@@ -85,6 +87,7 @@ async def mail_context() -> dict[str, Any]:
         "mail_found": [f for f in found if ("apple_mail", f.location) not in read],
         "mail_found_error": found_error,
         "mail_on_mac": _on_mac(),
+        "app_passwords_url": APP_PASSWORDS_URL,
     }
 
 
@@ -137,6 +140,25 @@ async def add(request: Request) -> Response:
     await _start_sync(again=True)
     return await _card(request, mail_notice=f"Reading {account.name}. Its line below counts what's stored; "
                                             "a big mailbox takes hours the first time.")
+
+
+async def add_imap(request: Request) -> Response:
+    """A Gmail account by its address and an App Password: signed in to once, here and
+    now, so a typo is said at once rather than at the next sync."""
+    from memoreei.admin.app import _start_sync
+    from memoreei.connectors.mail import add_imap_account
+    from memoreei.connectors.mail.apple_mail import MailUnavailable
+
+    form = await request.form()
+    address = str(form.get("address", "")).strip()
+    label = str(form.get("label", "")).strip()[:LABEL_MAX] or None
+    try:
+        account = await add_imap_account(await _db(), address, str(form.get("password", "")), label)
+    except MailUnavailable as exc:
+        return await _card(request, mail_error=str(exc), imap_address=address, imap_label=label or "")
+    await _start_sync(again=True)
+    return await _card(request, mail_notice=f"Reading {account.name} from Gmail. Its line below counts "
+                                            "what's stored; a big mailbox takes hours the first time.")
 
 
 async def settings(request: Request) -> Response:
@@ -198,6 +220,7 @@ def routes() -> list:
         Route("/sources/email/list", listing),
         Route("/sources/email/{id:int}/state", state),
         Route("/sources/email/add", add, methods=["POST"]),
+        Route("/sources/email/add-imap", add_imap, methods=["POST"]),
         Route("/sources/email/{id:int}/settings", settings, methods=["POST"]),
         Route("/sources/email/{id:int}/remove", remove, methods=["POST"]),
         Route("/sources/email/{id:int}/remove/{how:str}", remove, methods=["POST"]),

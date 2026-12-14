@@ -63,10 +63,13 @@ def test_email_is_an_app_in_the_accounts_list(server, mail_home):
     assert 'id="email"' not in r.text  # the accounts are on Email's own page
 
 
-def test_email_shows_on_linux_only_once_an_account_is_added(server, mail_home, monkeypatch):
+def test_email_shows_off_a_mac_too_where_gmail_is_added_with_an_app_password(server, mail_home, monkeypatch):
     monkeypatch.setattr("memoreei.admin.app._on_mac", lambda: False)
     c = signed_in(server)
-    assert "/admin/sources/email" not in c.get("/admin/sources").text
+    assert "/admin/sources/email" in c.get("/admin/sources").text
+    page = c.get("/admin/sources/email").text
+    assert "Full Disk Access" not in page and "App Password" in page
+    assert '<details class="add-imap" open>' in page  # nothing else to do here
     _add(server)
     assert 'href="/admin/sources/email">Change' in c.get("/admin/sources").text
 
@@ -228,7 +231,8 @@ def test_without_full_disk_access_the_card_says_so(server, monkeypatch):
 def test_away_from_a_mac_it_says_where_mail_comes_from(server, mail_home, monkeypatch):
     monkeypatch.setattr("memoreei.admin.app._on_mac", lambda: False)
     r = signed_in(server).get("/admin/sources/email/list")
-    assert "So far that's Apple Mail, on a Mac." in r.text and "Read it" not in r.text
+    assert "Add each Gmail account with an App Password" in r.text and "Read it" not in r.text
+    assert "myaccount.google.com/apppasswords" in r.text
 
 
 def test_an_email_account_alone_can_be_synced_from_the_status_page(server, mail_home):
