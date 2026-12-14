@@ -1,7 +1,7 @@
 """A desktop notification when a chatbot asks to connect, where there's a desktop.
 
 macOS: ``osascript``'s ``display notification``. Linux: ``notify-send``, when there's
-a session bus to send it on. A headless server has neither, and the request still
+a session bus to send it on. Windows: the Memoreei app's tray icon, when it's running. A headless server has neither, and the request still
 waits in the dashboard and in ``memoreei chatbots list``. Best effort throughout:
 a notification that fails is logged and forgotten.
 
@@ -60,6 +60,15 @@ def _run(cmd: list[str]) -> None:
 async def notify(request: dict[str, Any]) -> None:
     global _last
     if time.monotonic() - _last < MIN_GAP:
+        return
+    if sys.platform == "win32":
+        from memoreei.service import _app
+
+        try:
+            if await asyncio.to_thread(_app.notify, *message(request)):
+                _last = time.monotonic()
+        except OSError as e:
+            log.info("couldn't show a notification: %r", e)
         return
     cmd = _command(*message(request))
     if cmd is None:

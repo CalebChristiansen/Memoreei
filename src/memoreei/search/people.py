@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -83,13 +84,35 @@ def my_names() -> list[str]:
     configured = os.environ.get("MEMOREEI_ME", "").strip()
     if configured:
         return [part.strip() for part in configured.split(",") if part.strip()]
+    full = _windows_display_name() if sys.platform == "win32" else _passwd_full_name()
+    return [full] if full else []
+
+
+def _passwd_full_name() -> str:
     try:
         import pwd
 
-        full = pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0].strip()
+        return pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0].strip()
     except (ImportError, KeyError):
-        full = ""
-    return [full] if full else []
+        return ""
+
+
+def _windows_display_name() -> str:
+    """The account's display name ("Caleb Christiansen"), as the Start menu shows it."""
+    import ctypes
+
+    try:
+        secur32 = ctypes.WinDLL("secur32")
+        size = ctypes.c_ulong(0)
+        secur32.GetUserNameExW(3, None, ctypes.byref(size))  # NameDisplay
+        if not size.value:
+            return ""
+        buf = ctypes.create_unicode_buffer(size.value + 1)
+        if not secur32.GetUserNameExW(3, buf, ctypes.byref(size)):
+            return ""
+        return buf.value.strip()
+    except (OSError, AttributeError):
+        return ""
 
 
 def matches_name(query_words: list[str], name: str) -> bool:

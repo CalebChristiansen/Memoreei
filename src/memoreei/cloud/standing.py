@@ -49,7 +49,8 @@ def days_left(until: int, now: float) -> int:
 
 
 def _date(ts: int) -> str:
-    return datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%-d %B %Y")
+    d = datetime.fromtimestamp(int(ts), tz=timezone.utc)
+    return f"{d.day} {d:%B %Y}"  # not %-d: Windows' strftime refuses it
 
 
 def _cut_off(billing: dict[str, Any] | None, tunnel_state: str | None) -> bool:

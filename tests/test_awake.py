@@ -36,7 +36,10 @@ def test_the_commands_end_with_this_process():
     assert linux[:2] == ["/usr/bin/systemd-inhibit", "--what=sleep"] and "--mode=block" in linux
     assert linux[-4:] == ["/usr/bin/tail", "--pid=42", "-f", "/dev/null"]
     assert awake.command("linux", 42, lambda name: None) is None
-    assert awake.command("win32", 42, which) is None
+    windows = awake.command("win32", 42, which)
+    assert windows[0] == sys.executable and windows[1] == "-c" and windows[-1] == "42"
+    assert "SetThreadExecutionState" in windows[2]
+    assert awake.command("freebsd", 42, which) is None
 
 
 def test_plugged_in_on_linux(tmp_path):

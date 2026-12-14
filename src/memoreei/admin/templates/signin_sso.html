@@ -10,6 +10,6 @@
   {% if error %}<p class="problem" role="alert"><b>{{ error }}</b></p>{% endif %}
   <a class="button" href="/admin/sso/start?next={{ next|urlencode }}">Sign in with {{ provider }}</a>
 </div>
-<p class="caption">{% if local %}{% if in_app() %}Or choose <b>Open Dashboard</b> in the Memoreei menu in the menu bar.{% else %}Or sign in without it: <code>memoreei admin-url</code>{% endif %}
+<p class="caption">{% if local %}{% if in_app() %}Or choose <b>Open Dashboard</b> {{ app_menu() }}.{% else %}Or sign in without it: <code>memoreei admin-url</code>{% endif %}
 {% else %}Can't sign in there? On the computer memoreei runs on, <code>memoreei admin sso off</code> turns this off.{% endif %}</p>
 {% endblock %}

@@ -4,6 +4,8 @@ from __future__ import annotations
 import sys
 from unittest.mock import patch
 
+import pytest
+
 from typer.testing import CliRunner
 
 from memoreei.cli import app
@@ -119,6 +121,7 @@ def _fake_paths(tmp_path):
     return tmp_path, plist, tmp_path / "memoreei.log"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="simulates macOS with its uids, which Windows lacks")
 def test_guided_flow_restarts_and_confirms(tmp_path):
     venv_python, app_bundle = _framework_python(tmp_path)
     paths = _fake_paths(tmp_path)
@@ -142,6 +145,7 @@ def test_guided_flow_restarts_and_confirms(tmp_path):
     assert any(c.args[0][:2] == ["launchctl", "kickstart"] for c in run.call_args_list)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="simulates macOS with its uids, which Windows lacks")
 def test_guided_flow_says_when_still_missing(tmp_path):
     venv_python, _ = _framework_python(tmp_path)
     paths = _fake_paths(tmp_path)

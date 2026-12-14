@@ -278,6 +278,12 @@ templates.env.filters["kind_name"] = kind_name
 templates.env.filters["connector_key"] = lambda name: _connector_key(name)
 # Memoreei.app sets MEMOREEI_APP; the dashboard then points at its menu, not the CLI.
 templates.env.globals["in_app"] = lambda: bool(os.environ.get("MEMOREEI_APP"))
+# Where the app's menu is: the menu bar on a Mac, the tray icon on Windows.
+templates.env.globals["app_menu"] = lambda: (
+    "the menu of the Memoreei icon in the taskbar's notification area" if sys.platform == "win32"
+    else "the Memoreei menu in the menu bar")
+templates.env.globals["app_menu_short"] = lambda: (
+    "the tray icon" if sys.platform == "win32" else "the menu bar")
 
 
 def _env_vars() -> dict[str, str]:
@@ -424,7 +430,7 @@ async def _service_context() -> dict[str, Any] | None:
     hand, the `service install` LaunchAgent)."""
     from memoreei.service import _app
 
-    if sys.platform == "darwin" and _app.available():
+    if _app.available():
         return {"app": True, "enabled": _app.start_at_login(), "active": True}
     if not sys.platform.startswith("linux"):
         return None
@@ -596,7 +602,7 @@ async def service_autostart(request: Request) -> Response:
     on = str((await request.form()).get("on", "")) == "1"
     from memoreei.service import _app
 
-    if sys.platform == "darwin" and _app.available():
+    if _app.available():
         await asyncio.to_thread(_app.set_start_at_login, on)
         return RedirectResponse("/admin/", status_code=303)
     await asyncio.to_thread(sd.set_enabled, on)
@@ -619,14 +625,14 @@ async def service_stop(request: Request) -> Response:
     from memoreei.service import _app
 
     def stop() -> None:
-        if sys.platform == "darwin" and _app.available():
+        if _app.available():
             _app.request_quit()  # so the app quits with it, rather than restarting it
         if sd.running_as_unit():
             sd.stop_soon()  # so systemd knows it was asked, and doesn't restart it
         else:
-            import signal
+            from memoreei.config import stop_self
 
-            os.kill(os.getpid(), signal.SIGTERM)
+            stop_self()
 
     response = _page(request, "stopped.html", nav="none")
     response.background = BackgroundTask(stop)
@@ -638,7 +644,7 @@ async def log_page(request: Request) -> Response:
 
     from memoreei.service import _app
 
-    if sys.platform == "darwin" and _app.available():
+    if _app.available():
         text = await asyncio.to_thread(_app.log_tail, 300)
         hint = f"The whole file: <code>{escape(_tilde(str(_app.log_path())))}</code>"
     else:

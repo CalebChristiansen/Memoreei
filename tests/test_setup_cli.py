@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import sys
+
+import os
+
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -217,7 +221,7 @@ class TestSetupHomeConfig:
             result = runner.invoke(app, ["setup", "gmail"])
         assert result.exit_code == 0, result.output
         env_file = isolated_home / "config.env"
-        assert env_file.stat().st_mode & 0o777 == 0o600
+        assert sys.platform == "win32" or env_file.stat().st_mode & 0o777 == 0o600
         assert not (tmp_path / ".env").exists()
 
     def test_default_db_path_is_not_written(self, tmp_path, monkeypatch, isolated_home):

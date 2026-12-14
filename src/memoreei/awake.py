@@ -11,6 +11,10 @@ computer can reach it (Memoreei Cloud, or MEMOREEI_PUBLIC_PORT). Off by default.
          the lock ends with this process too. Held only on mains power (a computer
          with no battery always is), checked every half minute.
 
+  Windows  a small child of this process calls ``SetThreadExecutionState`` and waits
+         for this process to end, so the request ends with it too. Held only on mains
+         power, like Linux.
+
 Closing a laptop's lid still sleeps it on both: macOS does that regardless, and logind
 ignores inhibitors for the lid by default. The display still turns off.
 
@@ -81,6 +85,34 @@ def mac_on_battery() -> bool | None:
     return None
 
 
+def windows_on_mains() -> bool | None:
+    """Windows: whether it's on mains power now (a desktop always is); None if unknown."""
+    import ctypes
+
+    class SystemPowerStatus(ctypes.Structure):
+        _fields_ = [("ACLineStatus", ctypes.c_ubyte), ("BatteryFlag", ctypes.c_ubyte),
+                    ("BatteryLifePercent", ctypes.c_ubyte), ("SystemStatusFlag", ctypes.c_ubyte),
+                    ("BatteryLifeTime", ctypes.c_ulong), ("BatteryFullLifeTime", ctypes.c_ulong)]
+
+    status = SystemPowerStatus()
+    if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(status)):
+        return None
+    return {0: False, 1: True}.get(status.ACLineStatus)
+
+
+# Run by the bundled Python as a child: ES_CONTINUOUS | ES_SYSTEM_REQUIRED for as long as
+# the process named in argv[1] lives. The request belongs to the thread that made it, so
+# it ends when this child does, however it ends.
+WINDOWS_HOLD = (
+    "import ctypes, sys\n"
+    "k = ctypes.windll.kernel32\n"
+    "if not k.SetThreadExecutionState(0x80000001): sys.exit('SetThreadExecutionState refused')\n"
+    "k.OpenProcess.restype = ctypes.c_void_p\n"
+    "h = k.OpenProcess(0x00100000, False, int(sys.argv[1]))\n"
+    "if h: k.WaitForSingleObject(ctypes.c_void_p(h), 0xFFFFFFFF)\n"
+)
+
+
 def command(platform: str, pid: int, which: Callable[[str], str | None] = shutil.which) -> list[str] | None:
     """What holds off sleep here, for as long as *pid* lives; None where nothing can."""
     if platform == "darwin":
@@ -92,6 +124,8 @@ def command(platform: str, pid: int, which: Callable[[str], str | None] = shutil
             return None
         return [inhibit, "--what=sleep", "--who=Memoreei", f"--why={WHY}", "--mode=block",
                 tail, f"--pid={pid}", "-f", "/dev/null"]
+    if platform == "win32":
+        return [sys.executable, "-c", WINDOWS_HOLD, str(pid)]
     return None
 
 
@@ -117,6 +151,8 @@ class StayAwake:
         if self.platform == "darwin":
             battery = mac_on_battery()
             return None if battery is None else not battery
+        if self.platform == "win32":
+            return windows_on_mains()
         return on_mains()
 
     def status(self) -> dict[str, Any]:

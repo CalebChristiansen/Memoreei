@@ -5,13 +5,13 @@
 <img class="logo" src="{{ static("icon.svg") }}" alt="Memoreei">
 <div class="msg">
   <h1>{% if expired %}That link has expired{% else %}Signed out{% endif %}</h1>
-  <p>{% if expired %}Dashboard links work once, for five minutes. {% endif %}{% if in_app() %}Choose <b>Open Dashboard</b> in the Memoreei menu in the menu bar.{% else %}For a fresh one, run this on the computer Memoreei lives on:{% endif %}</p>
+  <p>{% if expired %}Dashboard links work once, for five minutes. {% endif %}{% if in_app() %}Choose <b>Open Dashboard</b> {{ app_menu() }}.{% else %}For a fresh one, run this on the computer Memoreei lives on:{% endif %}</p>
 </div>
 {% if not in_app() %}
 <div class="command">
   <pre id="admin-url">memoreei admin-url</pre>
   <button type="button" class="quiet" data-copy="admin-url">Copy</button>
 </div>
-<p class="caption">On a Mac, choose Open Dashboard in the menu bar instead.</p>
+<p class="caption">With the Memoreei app on a Mac or Windows, choose Open Dashboard from its menu instead.</p>
 {% endif %}
 {% endblock %}

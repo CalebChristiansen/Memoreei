@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import socket
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -170,6 +171,7 @@ def desktop(monkeypatch):
     return told, opened
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="simulates Linux with its uids, which Windows lacks")
 def test_open_starts_the_service_then_opens_a_login_link(desktop, monkeypatch, isolated_home):
     told, opened = desktop
     owners = iter([None, None, os.getuid()])
@@ -188,6 +190,7 @@ def test_open_starts_the_service_then_opens_a_login_link(desktop, monkeypatch, i
     assert (isolated_home / ".start-at-login-chosen").exists()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="simulates Linux with its uids, which Windows lacks")
 def test_open_after_the_first_time_starts_without_enabling(desktop, monkeypatch, isolated_home):
     (isolated_home / ".start-at-login-chosen").touch()
     owners = iter([None, os.getuid()])
@@ -201,6 +204,7 @@ def test_open_after_the_first_time_starts_without_enabling(desktop, monkeypatch,
     assert calls == [("start", sd.UNIT)]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="simulates Linux with its uids, which Windows lacks")
 def test_open_when_another_user_holds_the_port(desktop, monkeypatch):
     told, opened = desktop
     monkeypatch.setattr(_port, "port_owner", lambda port: os.getuid() + 1)
@@ -212,6 +216,7 @@ def test_open_when_another_user_holds_the_port(desktop, monkeypatch):
     assert "Another Memoreei, belonging to hans is using it" in text and "MEMOREEI_PORT=3680" in text
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="simulates Linux with its uids, which Windows lacks")
 def test_open_says_why_the_service_didnt_start(desktop, monkeypatch):
     told, opened = desktop
     monkeypatch.setattr(_port, "port_owner", lambda port: None)
@@ -273,6 +278,7 @@ def test_bundle_env_file_and_unit_agree():
     assert "${XDG_CONFIG_HOME:-$HOME/.config}/memoreei/env" in (root / "memoreei.sh").read_text()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="simulates Linux with its uids, which Windows lacks")
 def test_journal_is_time_and_message(monkeypatch):
     lines = "\n".join([
         '{"__REALTIME_TIMESTAMP": "1790000000000000", "MESSAGE": "memoreei: serving"}',

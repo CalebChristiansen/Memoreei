@@ -1,6 +1,10 @@
 """memoreei.db is encrypted on disk, and sources' secrets are kept inside it."""
 from __future__ import annotations
 
+import sys
+
+import os
+
 import contextlib
 import sqlite3
 
@@ -41,7 +45,7 @@ async def test_a_new_database_is_encrypted(tmp_path):
     raw = _on_disk(path)
     assert not raw.startswith(key.SQLITE_HEADER)
     assert b"zebra" not in raw and b"memories" not in raw and b"Lovelace" not in raw
-    assert (tmp_path / "memoreei.key").stat().st_mode & 0o777 == 0o600
+    assert sys.platform == "win32" or (tmp_path / "memoreei.key").stat().st_mode & 0o777 == 0o600
     with pytest.raises(sqlite3.DatabaseError):  # ordinary SQLite sees noise
         sqlite3.connect(path).execute("SELECT * FROM sqlite_master").fetchall()
     async with Database(db_path=str(path)) as db:  # and memoreei reads it back
@@ -161,7 +165,7 @@ def test_secrets_move_out_of_config_env(isolated_home, fresh_load):
     text = env.read_text()
     assert "hunter2" not in text and "TELEGRAM_BOT_TOKEN" not in text
     assert "GMAIL_EMAIL=me@example.com" in text and "# OPENAI_API_KEY=sk-commented" in text
-    assert env.stat().st_mode & 0o777 == 0o600
+    assert sys.platform == "win32" or env.stat().st_mode & 0o777 == 0o600
     db = str(isolated_home / "memoreei.db")
     assert read_secrets(db) == {"GMAIL_APP_PASSWORD": "hunter2"}
     assert b"hunter2" not in _on_disk(db)

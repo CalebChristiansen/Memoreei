@@ -6,6 +6,8 @@ connector logic can be exercised on Linux/Windows as well.
 """
 from __future__ import annotations
 
+import os
+
 import sqlite3
 import sys
 import time
@@ -382,7 +384,7 @@ def test_get_db_path_default():
         import os
         os.environ.pop("IMESSAGE_DB_PATH", None)
         path = _get_db_path()
-    assert path.endswith("Library/Messages/chat.db")
+    assert path.replace("\\", "/").endswith("Library/Messages/chat.db")
 
 
 def test_get_db_path_from_env(tmp_path):
@@ -396,8 +398,8 @@ def test_get_db_path_expands_tilde():
     with patch.dict("os.environ", {"IMESSAGE_DB_PATH": "~/Library/Messages/chat.db"}):
         path = _get_db_path()
     assert "~" not in path
-    assert path.startswith("/")
-    assert path.endswith("Library/Messages/chat.db")
+    assert os.path.isabs(path)
+    assert path.replace("\\", "/").endswith("Library/Messages/chat.db")
 
 
 # ---------------------------------------------------------------------------

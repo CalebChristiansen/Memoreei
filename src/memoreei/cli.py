@@ -221,7 +221,6 @@ def _exit_with_parent() -> None:
     port and the app's next start would find it taken.
     """
     import os
-    import signal
     import threading
     import time
 
@@ -229,11 +228,14 @@ def _exit_with_parent() -> None:
     if not parent or not parent.isdigit():
         return
 
+    from memoreei.config import pid_alive, stop_self
+
     def watch() -> None:
-        while os.getppid() == int(parent):
+        # Windows never re-parents an orphan, so there the parent's own death is the sign.
+        while os.getppid() == int(parent) and pid_alive(int(parent)):
             time.sleep(2)
-        typer.echo("memoreei: Memoreei.app has gone; stopping", err=True)
-        os.kill(os.getpid(), signal.SIGTERM)
+        typer.echo("memoreei: the Memoreei app has gone; stopping", err=True)
+        stop_self()
 
     threading.Thread(target=watch, name="parent-watch", daemon=True).start()
 
@@ -741,7 +743,7 @@ def _has_browser() -> bool:
     import os
     import sys
 
-    return sys.platform == "darwin" or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    return sys.platform in ("darwin", "win32") or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 
 @cloud_app.command(name="connect")
@@ -1021,11 +1023,11 @@ def _login_link(page: str | None = None) -> str:
 
 
 def _has_display() -> bool:
-    """Whether a browser could open here. macOS always has one; elsewhere, X or Wayland."""
+    """Whether a browser could open here. macOS and Windows always have one; elsewhere, X or Wayland."""
     import os
     import sys
 
-    return sys.platform == "darwin" or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    return sys.platform in ("darwin", "win32") or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 
 def _tunnel_hint(port: int) -> str:
@@ -1673,9 +1675,15 @@ def _tell(title: str, text: str) -> None:
     launcher (there's no terminal to read), and stderr always."""
     import shutil
     import subprocess
+    import sys
 
     typer.echo(f"memoreei: {title}. {text}", err=True)
     if not _has_display():
+        return
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.user32.MessageBoxW(None, text, f"Memoreei: {title}", 0x30)  # MB_ICONWARNING
         return
     from xml.sax.saxutils import escape
 
@@ -1749,7 +1757,9 @@ def open_dashboard(
     owner = _port.port_owner(port)  # always None off Linux: there, only is_memoreei() tells
     if owner is None and not sys.platform.startswith("linux"):
         if not _port.is_memoreei(port):
-            _tell("Memoreei isn't running", "Start Memoreei.app, or: memoreei service install")
+            _tell("Memoreei isn't running",
+                  "Start Memoreei from the Start menu." if sys.platform == "win32"
+                  else "Start Memoreei.app, or: memoreei service install")
             raise typer.Exit(1)
     elif owner is None:
         if not (sd.manager_available() and sd.unit_state()["installed"]):
@@ -1790,6 +1800,9 @@ def open_dashboard(
             time.sleep(0.5)
 
     link = _login_link()
+    if sys.platform == "win32":
+        os.startfile(link)  # the default browser, as the Start menu would open it
+        return
     opener = shutil.which("xdg-open") or shutil.which("open")
     if not _has_display() or not opener:
         if not _has_display():
