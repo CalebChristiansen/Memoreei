@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import imaplib
 import sys
 import time
 from pathlib import Path
@@ -262,6 +263,8 @@ async def _sync_imap(db: Database, embedder: Any, account: Account) -> dict[str,
             await store.mark_seen(db, account.id, seen_now)
             progress["stored"] = counts["synced"]
             progress["looked"] += len(batch)
+    except (OSError, imaplib.IMAP4.abort) as exc:
+        raise MailUnavailable(imap.dropped(imap.host_of(account.location), exc)) from None
     finally:
         PROGRESS.pop(account.id, None)
         await asyncio.to_thread(session.close)

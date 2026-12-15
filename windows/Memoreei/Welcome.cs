@@ -80,6 +80,10 @@ namespace Memoreei
                 Location = new Point(430, 336),
             };
             go.FlatAppearance.BorderSize = 0;
+            // DialogResult closes a form only when it was shown with ShowDialog. This one is
+            // shown with Show (the tray's message loop has to keep running behind it), so the
+            // button closes it itself.
+            go.Click += (s, e) => Close();
             AcceptButton = go;
             Controls.AddRange(new Control[] { picture, title, body, startAtLogin, go });
         }

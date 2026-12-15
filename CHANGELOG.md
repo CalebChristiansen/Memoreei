@@ -7,6 +7,15 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **Windows: the welcome window's Continue button closes it.** It was shown as a
+  modeless window, where a button's `DialogResult` does nothing, so only the X worked.
+- **Gmail over IMAP survives a dropped connection.** A reset partway through reading
+  (`[WinError 10054]`, from Gmail itself or an antivirus's mail shield) now opens a new
+  connection and asks for the batch again, splits a batch that keeps failing, and leaves
+  a message that still won't come for the next sync instead of stopping there. If the
+  connection drops all the time, the account's error says so in words rather than errno.
+
 ## [0.5.4] - 2026-12-13
 
 Memoreei for Windows: an installer, a tray app, and Gmail and Signal on Windows.
