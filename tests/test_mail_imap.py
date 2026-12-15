@@ -207,3 +207,92 @@ def test_cli_adds_a_gmail_account(gmail):
     assert PASSWORD not in result.output
     listed = CliRunner().invoke(app, ["mail"])
     assert "Home" in listed.output and ME in listed.output
+
+
+class DroppingIMAP:
+    """imaplib.IMAP4_SSL whose FETCH dies (WinError 10054) the first `drops` times, or for
+    any batch holding a uid in `poison`. Every connection made is counted."""
+
+    drops = 0
+    poison: set[int] = set()
+    connections = 0
+    validity = b"7"
+
+    def __init__(self, host, port, timeout=None):
+        type(self).connections += 1
+        self.capabilities = ("IMAP4REV1", "X-GM-EXT-1")
+
+    def login(self, address, password):
+        return "OK", [b"in"]
+
+    def logout(self):
+        pass
+
+    def select(self, mailbox, readonly=False):
+        return "OK", [b"3"]
+
+    def response(self, code):
+        return code, [self.validity]
+
+    def uid(self, command, *args):
+        if command == "SEARCH":
+            return "OK", [b"1 2 3 4"]
+        uids = [int(u) for u in args[0].split(",")]
+        if type(self).drops > 0 or self.poison & set(uids):
+            type(self).drops -= 1
+            raise ConnectionResetError(10054, "An existing connection was forcibly closed by the remote host")
+        data = []
+        for u in uids:
+            data += [(f"{u} (UID {u} X-GM-THRID 9 X-GM-LABELS () BODY[] {{1}}".encode(), b"x"), b")"]
+        return "OK", data
+
+
+@pytest.fixture
+def dropping(monkeypatch):
+    DroppingIMAP.drops, DroppingIMAP.poison, DroppingIMAP.connections = 0, set(), 0
+    DroppingIMAP.validity = b"7"
+    monkeypatch.setattr(imap.imaplib, "IMAP4_SSL", DroppingIMAP)
+    monkeypatch.setattr(imap.time, "sleep", lambda s: None)
+    session = imap.Session(imap.GMAIL_HOST, ME, PASSWORD)
+    session.uids("[Gmail]/All Mail")
+    return session
+
+
+def test_a_dropped_connection_is_opened_again_and_the_batch_asked_for_again(dropping):
+    DroppingIMAP.drops = 2
+    assert [f.uid for f in dropping.fetch([4, 3, 2, 1])] == [4, 3, 2, 1]
+    assert DroppingIMAP.connections == 3
+
+
+def test_a_batch_that_keeps_dropping_is_split_around_the_message_that_does_it(dropping):
+    DroppingIMAP.poison = {3}
+    assert [f.uid for f in dropping.fetch([4, 3, 2, 1])] == [4, 2, 1]
+    assert dropping.skipped == [3]
+
+
+def test_a_connection_that_drops_everything_gives_up_rather_than_crawl(dropping):
+    DroppingIMAP.drops = 10 ** 6
+    with pytest.raises(MailUnavailable, match="kept closing the connection"):
+        dropping.fetch(list(range(1, 101)))
+    assert DroppingIMAP.connections < 60
+
+
+def test_a_mailbox_that_changed_while_reconnecting_isnt_read_with_stale_uids(dropping):
+    DroppingIMAP.drops, DroppingIMAP.validity = 1, b"8"
+    with pytest.raises(MailUnavailable, match="changed while it was being read"):
+        dropping.fetch([1])
+
+
+async def test_a_dropped_connection_is_the_accounts_error_in_words_not_errno(gmail, monkeypatch):
+    db = await _db()
+    try:
+        await add_imap_account(db, ME, PASSWORD)
+
+        def reset(self, uids):
+            raise ConnectionResetError(10054, "An existing connection was forcibly closed by the remote host")
+        monkeypatch.setattr(FakeGmail, "fetch", reset)
+        result = await sync_mail(db, WordEmbedder())
+        assert "kept closing the connection" in result["error"]
+        assert "10054" not in result["error"]
+    finally:
+        await db.close()

@@ -18,6 +18,7 @@ from __future__ import annotations
 import imaplib
 import re
 import socket
+import time
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
 from typing import Any
@@ -28,6 +29,8 @@ GMAIL_HOST = "imap.gmail.com"
 PORT = 993
 TIMEOUT = 60
 FETCH_BATCH = 100
+RETRIES = 3  # fresh connections for one batch before it's split, or given up on
+MAX_SKIPPED = 5  # single messages left for next time before the whole sync gives up
 SECRET_PREFIX = "MAIL_PASSWORD_"
 APP_PASSWORDS_URL = "https://myaccount.google.com/apppasswords"
 
@@ -64,22 +67,44 @@ class Session:
 
     def __init__(self, host: str, address: str, password: str) -> None:
         self.host = host
+        self.address = address
+        self.password = password
+        self.selected: tuple[str, int] | None = None  # (mailbox, UIDVALIDITY) once uids() ran
+        self.skipped: list[int] = []  # UIDs that couldn't be fetched this time
+        self._connect()
+        self.gmail = b"X-GM-EXT-1" in b" ".join(
+            c if isinstance(c, bytes) else str(c).encode() for c in self.conn.capabilities)
+
+    def _connect(self) -> None:
         try:
-            self.conn = imaplib.IMAP4_SSL(host, PORT, timeout=TIMEOUT)
+            self.conn = imaplib.IMAP4_SSL(self.host, PORT, timeout=TIMEOUT)
         except (OSError, socket.timeout) as exc:
-            raise MailUnavailable(f"Can't reach {host} ({exc.__class__.__name__}). Is this computer online?") from None
+            raise MailUnavailable(f"Can't reach {self.host} ({exc.__class__.__name__}). Is this computer online?") from None
         try:
-            self.conn.login(address, clean_password(password))
+            self.conn.login(self.address, clean_password(self.password))
+        except imaplib.IMAP4.abort as exc:
+            self.close()
+            raise MailUnavailable(dropped(self.host, exc)) from None
         except imaplib.IMAP4.error as exc:
             self.close()
             text = exc.args[0].decode(errors="replace") if exc.args and isinstance(exc.args[0], bytes) else str(exc)
-            if host == GMAIL_HOST or "gmail" in host:
+            if self.host == GMAIL_HOST or "gmail" in self.host:
                 raise MailUnavailable(
-                    f"Google didn't accept the App Password for {address}. Make a new one at "
+                    f"Google didn't accept the App Password for {self.address}. Make a new one at "
                     f"{APP_PASSWORDS_URL} (it needs 2-Step Verification) and enter it again.") from None
-            raise MailUnavailable(f"{host} didn't accept the password for {address}: {text}") from None
-        self.gmail = b"X-GM-EXT-1" in b" ".join(
-            c if isinstance(c, bytes) else str(c).encode() for c in self.conn.capabilities)
+            raise MailUnavailable(f"{self.host} didn't accept the password for {self.address}: {text}") from None
+
+    def _reconnect(self) -> None:
+        """A new connection after the server (or something between) dropped the last one,
+        back in the mailbox that was open. If the mailbox's UIDVALIDITY changed meanwhile
+        the UIDs in hand mean nothing: the next sync starts over from the new list."""
+        self.close()
+        self._connect()
+        if self.selected:
+            mailbox, validity = self.selected
+            if self._select(mailbox) != validity:
+                raise MailUnavailable(f"{mailbox} on {self.host} changed while it was being read. "
+                                      "Memoreei reads it again at the next sync.")
 
     def close(self) -> None:
         try:
@@ -106,27 +131,67 @@ class Session:
                     return name[1:-1].replace('\\"', '"') if name.startswith('"') else name
         return "INBOX"
 
-    def uids(self, mailbox: str) -> tuple[int, list[int]]:
-        """(UIDVALIDITY, every UID), opened read-only (EXAMINE): nothing is marked read."""
+    def _select(self, mailbox: str) -> int:
+        """Open mailbox read-only (EXAMINE: nothing is marked read); its UIDVALIDITY."""
         quoted = '"' + mailbox.replace("\\", "\\\\").replace('"', '\\"') + '"'
         typ, data = self.conn.select(quoted, readonly=True)
         if typ != "OK":
             raise MailUnavailable(f"Can't open {mailbox} on {self.host}.")
         _, validity = self.conn.response("UIDVALIDITY")
-        uidvalidity = int(validity[0]) if validity and validity[0] else 0
-        typ, data = self.conn.uid("SEARCH", None, "ALL")
+        return int(validity[0]) if validity and validity[0] else 0
+
+    def uids(self, mailbox: str) -> tuple[int, list[int]]:
+        """(UIDVALIDITY, every UID), opened read-only (EXAMINE): nothing is marked read."""
+        try:
+            uidvalidity = self._select(mailbox)
+            typ, data = self.conn.uid("SEARCH", None, "ALL")
+        except (imaplib.IMAP4.abort, OSError) as exc:
+            raise MailUnavailable(dropped(self.host, exc)) from None
         if typ != "OK":
             raise MailUnavailable(f"{self.host} wouldn't list the mail in {mailbox}.")
+        self.selected = (mailbox, uidvalidity)
         return uidvalidity, [int(u) for u in (data[0] or b"").split()]
 
     def fetch(self, uids: list[int]) -> list[Fetched]:
+        """The messages, whole. A connection that drops partway (Gmail resets long
+        downloads, and on Windows an antivirus's mail shield often sits in the middle:
+        WinError 10054) is opened again and the batch asked for again; a batch that keeps
+        failing is split, so one huge message can't sink the 99 beside it. A single message
+        that still won't come is left out (unseen, so the next sync asks again); past
+        MAX_SKIPPED of those it's the connection, not the mail, and the sync stops."""
         if not uids:
             return []
+        last: BaseException | None = None
+        for attempt in range(RETRIES):
+            try:
+                return self._fetch_once(uids)
+            except (imaplib.IMAP4.abort, OSError) as exc:
+                last = exc
+                time.sleep(min(2 ** attempt, 10))
+                self._reconnect()
+        if len(uids) > 1:
+            half = len(uids) // 2
+            return self.fetch(uids[:half]) + self.fetch(uids[half:])
+        self.skipped += uids
+        if len(self.skipped) > MAX_SKIPPED:
+            raise MailUnavailable(dropped(self.host, last))
+        return []
+
+    def _fetch_once(self, uids: list[int]) -> list[Fetched]:
         items = "(UID INTERNALDATE BODY.PEEK[]" + (" X-GM-THRID X-GM-LABELS)" if self.gmail else ")")
         typ, data = self.conn.uid("FETCH", ",".join(map(str, uids)), items)
         if typ != "OK":
             raise MailUnavailable(f"{self.host} wouldn't send the mail asked for.")
         return parse_fetch(data)
+
+
+def dropped(host: str, exc: BaseException | None) -> str:
+    """Words for a connection that went away, instead of '[Errno 10054] An existing ...'."""
+    why = f" ({exc.__class__.__name__})" if exc is not None else ""
+    return (f"{host} kept closing the connection partway through{why}. What was read so far "
+            "is kept, and the next sync carries on from there. If it keeps happening on "
+            "Windows, an antivirus that scans mail (its \"Mail Shield\" or \"email "
+            "protection\") is the usual cause: turn that off for IMAP.")
 
 
 _UID = re.compile(rb"\bUID (\d+)")
