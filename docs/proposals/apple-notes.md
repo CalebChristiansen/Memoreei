@@ -1,9 +1,11 @@
 # Proposal: Apple Notes as a source
 
-Status: **proposed, nothing built.** Written 2026-12-15 from public sources (the parsers
-linked below, and Apple's scripting dictionary). Not yet checked against a real
-`NoteStore.sqlite`: column names move between macOS releases, so the first step of
-building this is a read-only look at one on a current Mac.
+Status: **reading built** (`connectors/notes_connector.py`, `sync_notes`, the dashboard's
+Apple Notes source), **writing not.** Written 2026-12-15 from public sources (the parsers
+linked below, and Apple's scripting dictionary). Tested against a fixture built to the
+schema those parsers read, **not yet against a real `NoteStore.sqlite`**: the first run
+on a current Mac is the real check. Columns that moved between releases (the creation
+date, the account) are looked up or avoided rather than assumed.
 
 Asked for by a Mac user who wants a chatbot to read their notes alongside their
 messages, and asked whether it could keep a note up to date as well. Reading is the
@@ -59,20 +61,22 @@ A note isn't a message. It is one long document that changes in place, so:
 - **One source per folder:** `notes:<account>/<folder path>`, shown as "Notes".
 - **Long notes are cut into chunks** at headings and blank lines, around 1,500
   characters each, because the embedder only reads the first few hundred words of an
-  item. `source_id` is `<ZIDENTIFIER>#<n>`; each chunk's content starts with the
+  item. `source_id` is `<ZIDENTIFIER>@<version>#<n>`; each chunk's content starts with the
   note's title so a hit on chunk 7 still says which note it is. `get_context` on a
   chunk returns its neighbours, which are the rest of the note.
 - **`ts` is the note's modification date**, so a recent edit ranks as recent.
-- **Edits:** the checkpoint is the highest modification date seen. A note modified
-  since is re-chunked; changed chunks go through `Database.update_memory` (as Signal
-  edits do), new ones are inserted, and chunks that no longer exist are deleted.
+- **Edits:** no checkpoint. The version in each chunk's id is the note's modification
+  time (plus its folder and locked flag), so each sync lists the notes, compares
+  versions with what is stored, and re-reads only the ones that changed: their new
+  chunks are inserted and the old version's deleted. A note moved between folders
+  follows the same road.
 - **Deletions** follow `memoreei.marks`: a note moved to Recently Deleted, or gone
   from the file, is marked "deleted in Notes", and deleted here instead when
   `MEMOREEI_MIRROR_DELETIONS` names `notes`.
 - `participants` is `["me"]` (shared notes don't record who typed what in a way worth
   trusting).
 
-## Work
+## Work (done)
 
 1. `connectors/notes_connector.py`: open read-only, query notes modified since the
    checkpoint, gunzip and walk the protobuf, chunk, insert or update. Tests use a
@@ -84,7 +88,8 @@ A note isn't a message. It is one long document that changes in place, so:
 4. A docs line in `connectors.md`, and the Full Disk Access wording in the Mac app's
    setup window mentioning Notes.
 
-About a day, most of it in checking the schema on a real Mac and the chunk updates.
+Still to do: run it once on a real Mac (macOS 15 or 26) and fix whatever the schema
+says differently.
 
 ## Writing notes: what it would take, not built
 

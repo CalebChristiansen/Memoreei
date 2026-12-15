@@ -396,6 +396,12 @@ class MemoryTools:
         """Sync WhatsApp from WhatsApp for Mac's database (or WHATSAPP_DB_PATH)."""
         return await sync_whatsapp(db=self.db, embedder=self.embedder)
 
+    async def sync_notes_tool(self) -> dict[str, Any]:
+        """Sync Apple Notes from Notes' database on this Mac (or NOTES_DB_PATH)."""
+        from memoreei.connectors.notes_connector import sync_notes
+
+        return await sync_notes(db=self.db, embedder=self.embedder)
+
     async def import_contacts_vcf(self, file_path: str) -> dict[str, Any]:
         path = Path(file_path)
         if not path.exists():

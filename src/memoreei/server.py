@@ -420,6 +420,18 @@ async def sync_whatsapp() -> dict:
     return await tools.sync_whatsapp_tool()
 
 
+async def sync_notes() -> dict:
+    """Sync Apple Notes from Notes' own database on this Mac.
+
+    Reads NoteStore.sqlite read-only (or the file NOTES_DB_PATH names): every note in
+    iCloud and On My Mac, cut into searchable parts. Edited notes replace their old
+    text; notes moved to Recently Deleted are marked deleted. Locked notes give only
+    their title. Never writes to Notes.
+    """
+    tools = await _get_tools()
+    return await tools.sync_notes_tool()
+
+
 async def sync_signal() -> dict:
     """Sync Signal from Signal Desktop's database on this computer.
 
@@ -596,6 +608,7 @@ LOCAL_TOOLS = [
     sync_mastodon,
     sync_imessage,
     sync_whatsapp,
+    sync_notes,
     sync_signal,
     import_sms_backup,
     import_discord_package,

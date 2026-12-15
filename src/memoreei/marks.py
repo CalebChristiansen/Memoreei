@@ -28,7 +28,7 @@ MIRROR = "MEMOREEI_MIRROR_DELETIONS"
 
 # The apps whose connectors report deletions, by their source prefix.
 APPS = {"signal": "Signal", "imessage": "iMessage", "whatsapp": "WhatsApp", "matrix": "Matrix",
-        "email": "the mail app"}
+        "email": "the mail app", "notes": "Apple Notes"}
 
 
 def gone(meta: dict[str, Any] | None) -> dict[str, Any] | None:

@@ -302,6 +302,10 @@ def _offered(key: str) -> bool:
         from memoreei.connectors.whatsapp import mac_app_present
 
         return (_on_mac() and mac_app_present()) or "WHATSAPP_DB_PATH" in _env_vars()
+    if key == "notes":
+        from memoreei.connectors.notes_connector import mac_app_present as notes_present
+
+        return notes_present() or "NOTES_DB_PATH" in _env_vars()
     if key == "signal":
         from memoreei.connectors.signal import app_present
 
@@ -325,6 +329,20 @@ def _whatsapp_readable(db_path: str | None) -> bool | None:
         return None
     try:
         with ChatStorageReader(path):
+            return True
+    except sqlite3.Error:
+        return False
+
+
+def _notes_readable(db_path: str | None) -> bool | None:
+    """Whether this process can open Notes' database. None when it isn't there."""
+    from memoreei.connectors.notes_connector import NoteStoreReader, get_db_path
+
+    path = Path(db_path or get_db_path()).expanduser()
+    if not path.exists():
+        return None
+    try:
+        with NoteStoreReader(path):
             return True
     except sqlite3.Error:
         return False
@@ -744,6 +762,8 @@ async def source_form(request: Request, error: str | None = None) -> Response:
         else None,
         readable=_whatsapp_readable(env.get("WHATSAPP_DB_PATH"))
         if connector["key"] == "whatsapp"
+        else _notes_readable(env.get("NOTES_DB_PATH"))
+        if connector["key"] == "notes"
         else None,
         keyring=_keyring_name() if connector.get("connect") else None,
         error=error,

@@ -104,6 +104,17 @@ CONNECTORS: dict[str, dict] = {
              "~/Library/Messages/chat.db"),
         ],
     },
+    "notes": {
+        "name": "Apple Notes (macOS only)",
+        "short": "Apple Notes",
+        "icon": "N",
+        "blurb": "Reads the notes in Notes on this Mac, iCloud's included. Read only: nothing is changed or sent anywhere.",
+        "vars": [
+            ("NOTES_DB_PATH", "Notes database path", False,
+             "Press Enter to use Notes' own database on this Mac.",
+             "~/Library/Group Containers/group.com.apple.notes/NoteStore.sqlite"),
+        ],
+    },
     "whatsapp": {
         "name": "WhatsApp (from WhatsApp for Mac)",
         "short": "WhatsApp",
@@ -178,7 +189,7 @@ UPLOADS: dict[str, dict] = {
 }
 
 # What the dashboard offers. The rest stay CLI-only until each is tested there.
-DASHBOARD_CONNECTORS: tuple[str, ...] = ("imessage", "whatsapp", "signal")
+DASHBOARD_CONNECTORS: tuple[str, ...] = ("imessage", "whatsapp", "signal", "notes")
 DASHBOARD_UPLOADS: tuple[str, ...] = ()
 
 
@@ -187,7 +198,7 @@ KIND_NAMES: dict[str, str] = {
     "imessage": "iMessage", "sms": "SMS", "email": "Email", "mail": "Email", "gmail": "Gmail",
     "whatsapp": "WhatsApp", "discord": "Discord", "slack": "Slack", "telegram": "Telegram",
     "matrix": "Matrix", "mastodon": "Mastodon", "signal": "Signal", "messenger": "Messenger",
-    "instagram": "Instagram", "manual": "Notes",
+    "instagram": "Instagram", "manual": "Notes", "notes": "Apple Notes",
 }
 
 
