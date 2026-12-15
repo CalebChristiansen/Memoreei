@@ -286,7 +286,7 @@ def status() -> None:
 def sync(
     source: Optional[str] = typer.Argument(
         None,
-        help="Source to sync (discord, telegram, matrix, slack, email, mastodon, imessage, whatsapp, signal). "
+        help="Source to sync (discord, telegram, matrix, slack, email, mastodon, imessage, whatsapp, notes, signal). "
         "Omit to sync every configured source and re-read changed import files.",
     ),
 ) -> None:
@@ -1865,7 +1865,7 @@ def open_dashboard(
 def setup(
     connector: Optional[str] = typer.Argument(
         None,
-        help="Connector to configure (gmail, discord, telegram, slack, matrix, mastodon, signal, imessage, whatsapp). Omit to choose interactively.",
+        help="Connector to configure (gmail, discord, telegram, slack, matrix, mastodon, signal, imessage, whatsapp, notes). Omit to choose interactively.",
     ),
     reset: bool = typer.Option(False, "--reset", help="Clear existing values before reconfiguring"),
 ) -> None:

@@ -112,6 +112,16 @@ class SyncManager:
                     print(f"[sync_manager] WhatsApp sync error: {result['error']}", file=sys.stderr)
                     raise RuntimeError(result["error"])
                 count = result.get("synced", 0)
+            elif source_name == "notes":
+                result = await tools.sync_notes_tool()
+                if "error" in result:
+                    print(f"[sync_manager] Apple Notes sync error: {result['error']}", file=sys.stderr)
+                    raise RuntimeError(result["error"])
+                count = result.get("synced", 0)
+                if result.get("updated") or result.get("marked") or result.get("removed"):
+                    print(f"[sync_manager] Apple Notes: {result.get('updated', 0)} edited, "
+                          f"{result.get('marked', 0)} parts marked deleted, "
+                          f"{result.get('removed', 0)} removed (mirrored)", file=sys.stderr)
             elif source_name == "mail":
                 result = await tools.sync_mail_tool()
                 if "error" in result:

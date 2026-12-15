@@ -62,7 +62,7 @@ Support/Memoreei` on macOS, `%LOCALAPPDATA%\Memoreei` on Windows,
 5. **The firewall.** Memoreei tells you when macOS is about to ask whether *Memoreei
    Server* may accept incoming connections: **Allow**, or other machines can't reach it.
 6. **The dashboard** opens in your browser. Set up iMessage under **Sources**, and
-   WhatsApp or Signal too if WhatsApp for Mac or Signal Desktop is installed (Signal's
+   Apple Notes, and WhatsApp or Signal too if WhatsApp for Mac or Signal Desktop is installed (Signal's
    *Connect* asks macOS once for its key: choose **Allow**). Then create a key under
    **Connections** for each machine or app that will search.
 
@@ -440,6 +440,7 @@ and `MEMOREEI_PUBLIC_URL=https://memories.example.com` in `config.env` makes
 | iMessage (macOS) | live, from `chat.db` | unsends; deletions (on any of your devices) | 🧪 Beta |
 | WhatsApp (WhatsApp for Mac, or an iPhone backup) | live, from `ChatStorage.sqlite` | delete for everyone, delete for me, expiry | 🧪 Beta |
 | Signal (Signal Desktop, macOS and Linux) | live, from Signal Desktop's database | delete for everyone, delete for me, expiry | 🧪 Beta |
+| Apple Notes (macOS; iCloud and On My Mac) | live, read-only, from `NoteStore.sqlite` | notes moved to Recently Deleted or erased | 🧪 Beta |
 | Email from Apple Mail (Gmail, iCloud, any account Mail has; several at once) | live, from Mail's files | mail Mail no longer has | 🧪 Beta |
 | Gmail with an App Password (several accounts; how Windows reads Gmail) | live, over IMAP | mail deleted from Gmail | 🧪 Beta |
 | Gmail (IMAP, one account, the older setup) | live | no | ✅ |
@@ -475,6 +476,14 @@ notes and reactions have no words to search, so they're skipped. Its database ha
 same layout as the one in an iPhone backup, so `WHATSAPP_DB_PATH` can point at that
 instead, on any OS. WhatsApp on Windows and Linux is WhatsApp Web, whose local copy is
 encrypted with a key held by WhatsApp's servers, so there is nothing there to read.
+
+**Apple Notes** is read from Notes' own database on the Mac, with the Full Disk Access
+Memoreei already has for iMessage. Every note in iCloud and On My Mac is kept, one source
+per folder (`notes:iCloud/Trips/Caving`), long notes in parts that each start with the
+note's title. An edited note replaces its old text; one moved to Recently Deleted is
+marked deleted. Locked notes give only their title, since their words are encrypted with
+their own password. Notes kept in a Gmail or other mail account are mail, and come in
+with Apple Mail. memoreei only reads Notes: it never writes a note.
 
 **Signal** is read from Signal Desktop's database on the same computer. Its key is sealed
 by the system keyring (the Keychain on a Mac, GNOME Keyring or KWallet on Linux, DPAPI on
@@ -676,6 +685,7 @@ Connector settings:
 | Mastodon | `MASTODON_INSTANCE` (default `https://mastodon.social`), `MASTODON_HASHTAG`, `MASTODON_ACCESS_TOKEN` |
 | iMessage | `IMESSAGE_DB_PATH` (default `~/Library/Messages/chat.db`) |
 | WhatsApp | `WHATSAPP_DB_PATH` (default WhatsApp for Mac's, `~/Library/Group Containers/group.net.whatsapp.WhatsApp.shared/ChatStorage.sqlite`) |
+| Apple Notes | `NOTES_DB_PATH` (default `~/Library/Group Containers/group.com.apple.notes/NoteStore.sqlite`) |
 | Signal | `SIGNAL_DB_KEY`, written by *Connect*; `SIGNAL_DIR` if Signal Desktop's data isn't in its usual place |
 
 The tokens, passwords and Signal's key in that table (and `OPENAI_API_KEY`) are kept in

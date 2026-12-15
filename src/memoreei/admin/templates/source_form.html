@@ -34,6 +34,18 @@
 </section>
 {% endif %}
 
+{% if c.key == "notes" %}
+<section class="card">
+  <dl class="facts">
+    <dt>Notes</dt>
+    <dd>{% if readable %}<span class="pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Readable</span> Memoreei can read your notes. It only reads them: nothing in Notes is changed.
+    {% elif readable is none %}<span class="pill warn">Not found</span> No Notes database at that path. Notes keeps one once you've opened it on this Mac.
+    {% else %}<span class="pill warn">Can't read</span> Memoreei can't open your notes yet.
+    {% if in_app() %}Switch Memoreei on in System Settings → Privacy &amp; Security → <b>Full Disk Access</b>{% else %}Run <code>memoreei service grant-access</code> to give it Full Disk Access{% endif %}.{% endif %}</dd>
+  </dl>
+</section>
+{% endif %}
+
 {% if c.connect %}
 <form method="post" class="card stack">
   {% if error %}<p class="problem" role="alert"><b>Couldn't connect:</b> {{ error }}</p>{% endif %}

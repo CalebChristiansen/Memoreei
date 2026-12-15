@@ -381,6 +381,9 @@ class Config:
     # WhatsApp: the Mac app's ChatStorage.sqlite, or the one in an iPhone backup
     whatsapp_db_path: str | None = None
 
+    # Apple Notes: Notes' NoteStore.sqlite on a Mac
+    notes_db_path: str | None = None
+
     # Signal Desktop: its database key, read from the OS secret store at Connect
     signal_db_key: str | None = None
 
@@ -404,6 +407,8 @@ class Config:
             connectors.append("imessage")
         if self.whatsapp_db_path:
             connectors.append("whatsapp")
+        if self.notes_db_path:
+            connectors.append("notes")
         if self.signal_db_key:
             connectors.append("signal")
         return connectors
@@ -454,6 +459,7 @@ def get_config() -> Config:
             mastodon_access_token=os.environ.get("MASTODON_ACCESS_TOKEN") or None,
             imessage_db_path=os.environ.get("IMESSAGE_DB_PATH") or None,
             whatsapp_db_path=os.environ.get("WHATSAPP_DB_PATH") or None,
+            notes_db_path=os.environ.get("NOTES_DB_PATH") or None,
             signal_db_key=os.environ.get("SIGNAL_DB_KEY") or None,
         )
     return _config

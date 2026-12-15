@@ -358,6 +358,30 @@ def test_whatsapp_form_says_whether_it_can_read(server, monkeypatch, tmp_path):
     assert "Can't read" in client.get("/admin/sources/whatsapp").text
 
 
+def test_apple_notes_is_offered_only_where_notes_is(server, monkeypatch):
+    client = signed_in(server)
+    assert client.get("/admin/sources/notes").status_code == 404
+    monkeypatch.setattr("memoreei.connectors.notes_connector.mac_app_present", lambda: True)
+    form = client.get("/admin/sources/notes").text
+    assert "group.com.apple.notes/NoteStore.sqlite" in form
+
+
+def test_apple_notes_form_says_whether_it_can_read(server, monkeypatch, tmp_path):
+    from tests.test_notes import _make_notestore
+
+    monkeypatch.setattr("memoreei.connectors.notes_connector.mac_app_present", lambda: True)
+    client = signed_in(server)
+    monkeypatch.setenv("NOTES_DB_PATH", str(tmp_path / "missing.sqlite"))
+    assert "Not found" in client.get("/admin/sources/notes").text
+    (tmp_path / "notes").mkdir()
+    monkeypatch.setenv("NOTES_DB_PATH", str(_make_notestore(tmp_path / "notes")))
+    assert "Readable" in client.get("/admin/sources/notes").text
+    junk = tmp_path / "junk.sqlite"
+    junk.write_bytes(b"not a database")
+    monkeypatch.setenv("NOTES_DB_PATH", str(junk))
+    assert "Can't read" in client.get("/admin/sources/notes").text
+
+
 def test_status_shows_the_newest_whatsapp_message(server, monkeypatch):
     import time as _time
 
