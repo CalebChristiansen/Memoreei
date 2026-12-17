@@ -84,6 +84,11 @@
 
 {% endif %}
 
+{#- The switch, wherever neither card above already holds it: on the LAN, sending to another memoreei, or not reached yet. -#}
+{% if not (custom or device) %}
+<section class="card">{% include "_awake.html" %}</section>
+{% endif %}
+
 {% include "_chatbot_requests.html" %}
 
 {#- Neither Cloud nor the person's own address yet: offer both, side by side. -#}

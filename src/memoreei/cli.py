@@ -1080,11 +1080,11 @@ def admin_url(
 def stay_awake_cmd(
     switch: str = typer.Argument("", help="on or off; leave out to see how it is"),
 ) -> None:
-    """Keep this computer awake while it's plugged in, so chatbots can reach it.
+    """Keep this computer awake while it's plugged in, so chatbots, apps and other memoreeis can reach it.
 
-    Only while something outside this computer can reach memoreei (Memoreei Cloud, or
-    your own address). On battery it sleeps as usual, and closing a laptop's lid still
-    sleeps it. A running server picks the change up within half a minute.
+    However memoreei is reached: Memoreei Cloud, your own address, the LAN, or another
+    memoreei sending to it. On battery it sleeps as usual, and closing a laptop's lid
+    still sleeps it. A running server picks the change up within half a minute.
     """
     from memoreei import awake
     from memoreei.config import save_settings

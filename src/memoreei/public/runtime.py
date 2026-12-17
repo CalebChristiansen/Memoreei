@@ -139,12 +139,7 @@ class PublicRuntime:
     async def run(self) -> None:
         try:
             while True:
-                before = self.current
                 await self.reconcile()
-                if self.current is not before:  # reachable now, or not: stay awake (or don't) at once
-                    from memoreei import awake
-
-                    awake.poke()
                 self._poke.clear()
                 with contextlib.suppress(asyncio.TimeoutError):
                     await asyncio.wait_for(self._poke.wait(), TICK)

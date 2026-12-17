@@ -286,8 +286,9 @@ leaves it. Your Memoreei Cloud account is for the address; chatbots sign in to m
 itself, as above. `memoreei cloud status` says whether it's online; `memoreei cloud
 disconnect` takes the computer off your account. While the computer sleeps, chatbots
 can't reach it, and memoreei tells them to say so. **Stay awake while plugged in**, on
-the Connections page or `memoreei stay-awake on`, holds off sleep on AC power while
-chatbots can reach memoreei (this way or your own): `caffeinate -s` on a Mac,
+the Connections page or `memoreei stay-awake on`, holds off sleep on AC power, however
+memoreei is reached (this way, your own address, the LAN, or another memoreei sending
+to it): `caffeinate -s` on a Mac,
 `systemd-inhibit` on Linux. On battery the computer sleeps as usual, and closing a
 laptop's lid still sleeps it. Memoreei.app's menu has **Connections…** for all of this.
 
@@ -602,7 +603,7 @@ memoreei serve                      # stdio, for a local client
 memoreei serve --http [--port 3679] [--tls-cert … --tls-key …]
 memoreei open                       # the dashboard, starting Memoreei if needed
 memoreei admin-url [--page connections]   # a one-time dashboard sign-in link
-memoreei stay-awake on|off          # hold off sleep on AC power while chatbots can reach it
+memoreei stay-awake on|off          # hold off sleep on AC power, so memoreei can be reached
 memoreei admin password | remote on|off | status | reset   # the dashboard from anywhere
 memoreei admin sso set … | off                              # or sign in to it by SSO
 memoreei key create | list | revoke <name>

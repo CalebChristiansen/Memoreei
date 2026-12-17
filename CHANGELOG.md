@@ -7,6 +7,12 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- **Stay awake while plugged in is always on the Connections page**, and holds off sleep
+  however memoreei is reached. It used to appear, and work, only with Memoreei Cloud or
+  your own address, so a memoreei on the LAN, or one that other memoreeis send to, had
+  no way to stay awake. `memoreei stay-awake on` follows suit.
+
 ## [0.5.5] - 2026-12-16
 
 Apple Notes, read on the Mac.

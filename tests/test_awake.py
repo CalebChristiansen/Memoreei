@@ -58,25 +58,21 @@ def _run(coro):
 
 
 def _awake(**kw):
-    state = {"setting": True, "reachable": True, "plugged": True}
+    state = {"setting": True, "plugged": True}
     state.update(kw)
-    a = awake.StayAwake(lambda: state["reachable"], platform=kw.get("platform", "linux"),
+    a = awake.StayAwake(platform=kw.get("platform", "linux"),
                         setting=lambda: state["setting"], plugged_in=lambda: state["plugged"],
                         make_command=kw.get("make_command", lambda: HOLD))
     return a, state
 
 
-def test_it_holds_only_while_wanted_reachable_and_plugged_in():
+def test_it_holds_only_while_wanted_and_plugged_in():
     async def go():
         a, s = _awake(setting=False)
         await a.reconcile()
         assert a.state == "off" and a.proc is None
         s["setting"] = True
-        s["reachable"] = False
-        await a.reconcile()
-        assert a.state == "idle" and a.proc is None
-        s["reachable"] = True
-        await a.reconcile()
+        await a.reconcile()  # however it's reached, or if nothing reaches it yet
         proc = a.proc
         assert a.state == "holding" and proc.returncode is None
         await a.reconcile()
@@ -186,16 +182,13 @@ def no_real_hold(monkeypatch):
     monkeypatch.setattr(config_module, "_process_env_keys", frozenset())
 
 
-def test_the_switch_shows_where_chatbots_can_reach_this_computer(server, monkeypatch, no_real_hold):
-    client = signed_in(server)
-    assert "Stay awake while plugged in" not in client.get("/admin/connections").text  # nothing reaches it
-    monkeypatch.setenv("MEMOREEI_PUBLIC_PORT", "0")
-    monkeypatch.setattr(config_module, "_config", None)
+def test_the_switch_is_always_on_connections(server, monkeypatch, no_real_hold):
     client = signed_in(server)
     for _ in range(100):
-        if awake.AWAKE is not None and awake._reachable():
+        if awake.AWAKE is not None:
             break
         time.sleep(0.05)
+    # No Memoreei Cloud, no address of its own: a memoreei on the LAN, or one others send to.
     assert 'aria-label="Stay awake while plugged in"' in client.get("/admin/connections").text
 
     r = client.post("/admin/stay-awake", data={"on": "1"}, headers=ORIGIN, follow_redirects=False)

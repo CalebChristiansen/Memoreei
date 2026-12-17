@@ -1,9 +1,9 @@
-"""Stay awake while plugged in, so chatbots can reach this computer.
+"""Stay awake while plugged in, so whatever uses this memoreei can reach it.
 
 A sleeping computer is a silent memoreei: Claude.ai and ChatGPT can't reach it through
-Memoreei Cloud or the person's own address, and say so. With MEMOREEI_STAY_AWAKE on,
-the server holds off sleep while it's on mains power and something outside the
-computer can reach it (Memoreei Cloud, or MEMOREEI_PUBLIC_PORT). Off by default.
+Memoreei Cloud or the person's own address, an app on the LAN can't ask it, and another
+memoreei can't send to it. With MEMOREEI_STAY_AWAKE on, the server holds off sleep while
+it's on mains power, however it's reached (or isn't yet). Off by default.
 
   macOS  ``caffeinate -s -w <pid>``. macOS honours ``-s`` only on AC power, so on
          battery the Mac sleeps as usual, and caffeinate ends when this process does.
@@ -132,11 +132,10 @@ def command(platform: str, pid: int, which: Callable[[str], str | None] = shutil
 class StayAwake:
     """Holds off sleep while it's wanted, plugged in and possible, and says which."""
 
-    def __init__(self, reachable: Callable[[], bool], *, platform: str = sys.platform,
+    def __init__(self, *, platform: str = sys.platform,
                  setting: Callable[[], bool] = setting_on,
                  plugged_in: Callable[[], bool | None] | None = None,
                  make_command: Callable[[], list[str] | None] | None = None) -> None:
-        self.reachable = reachable
         self.platform = platform
         self.setting = setting
         self.plugged_in = plugged_in or self._plugged_in
@@ -159,7 +158,6 @@ class StayAwake:
         """What the dashboard and `memoreei cloud status` show."""
         messages = {
             "off": "Off: this computer sleeps as usual.",
-            "idle": "On, but nothing outside this computer reaches it yet, so it sleeps as usual.",
             "holding": "On: this computer stays awake while it's plugged in.",
             "battery": "On, but this computer is on battery, so it sleeps as usual until it's plugged in.",
             "unsupported": "This computer has no way for memoreei to hold off sleep.",
@@ -190,10 +188,6 @@ class StayAwake:
             await self._release()
             self.state, self.error = "off", None
             return
-        if not self.reachable():
-            await self._release()
-            self.state = "idle"
-            return
         # macOS's caffeinate -s minds the power source itself; asking is only for what we say.
         plugged = await asyncio.to_thread(self.plugged_in)
         if plugged is False and self.platform != "darwin":
@@ -210,7 +204,7 @@ class StayAwake:
             return
         self.proc = None  # it ended by itself (someone killed it): hold again
         if self.state == "failed":
-            return  # said why; try again once the setting, the power or the reach changes
+            return  # said why; try again once the setting or the power changes
         argv = self.make_command()
         if argv is None:
             self.state = "unsupported"
@@ -265,18 +259,11 @@ def poke() -> None:
         AWAKE.poke()
 
 
-def _reachable() -> bool:
-    from memoreei.public import runtime
-
-    rt = runtime.RUNTIME
-    return rt is not None and rt.current is not None
-
-
 @contextlib.asynccontextmanager
 async def stay_awake() -> AsyncIterator[StayAwake]:
     """Run it for as long as the server runs."""
     global AWAKE
-    awake = AWAKE = StayAwake(_reachable)
+    awake = AWAKE = StayAwake()
     task = asyncio.create_task(awake.run(), name="stay-awake")
     try:
         yield awake
