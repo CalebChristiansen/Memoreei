@@ -7,6 +7,20 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-16
+
+Apple Notes, read on the Mac.
+
+### Added
+- **Apple Notes as a source (macOS).** Memoreei reads every note in iCloud and On My Mac
+  from Notes' own database, read-only, with the Full Disk Access it already has. One
+  source per folder; long notes in parts that each start with the title. Edited notes
+  replace their old text, notes moved between folders follow, and notes sent to Recently
+  Deleted are marked "deleted in Apple Notes" (or deleted here too with
+  `MEMOREEI_MIRROR_DELETIONS=notes`). Locked notes give only their title. Set up under
+  **Sources → Apple Notes** in the dashboard, or `memoreei sync notes`. Memoreei never
+  writes to Notes.
+
 ## [0.5.4] - 2026-12-13
 
 Memoreei for Windows: an installer, a tray app, and Gmail and Signal on Windows.
