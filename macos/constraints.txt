@@ -1,3 +1,6 @@
 # The macOS app pins onnxruntime to the last release with Intel wheels for macOS 11.
 # See macos/README.md before changing it.
 onnxruntime==1.19.2
+# PyAV (faster-whisper's audio decoding) has macOS 11 wheels for both architectures up to
+# 14.1; from 14.2 it needs macOS 12, and from 16 its arm64 wheels need macOS 14.
+av==14.1.0

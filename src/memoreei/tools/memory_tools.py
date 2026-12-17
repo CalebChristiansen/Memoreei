@@ -84,6 +84,12 @@ def present(item: MemoryItem, contacts: dict[str, str],
         "content": item.content,
         "source": item.source,
     }
+    attachment = meta.get("attachment")
+    if isinstance(attachment, dict):
+        # Words read from a photo, a recording or a file that came with a message
+        # (memoreei.attachments); `memoreei attachments save <id>` gets the file back.
+        row["attachment"] = {k: attachment.get(k) for k in ("id", "name", "type", "kind", "read_by")
+                             if attachment.get(k)}
     mark = marks.gone(meta)
     if mark:
         row["mark"] = marks.describe(item.source, meta)

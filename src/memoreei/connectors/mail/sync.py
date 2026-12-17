@@ -16,7 +16,10 @@ from typing import Any, Iterator
 
 from ulid import ULID
 
-from memoreei import marks
+from memoreei import attachments, marks
+from memoreei.attachments import store as attachments_store
+from memoreei.attachments.sources import mail_attachments
+from memoreei.attachments.store import Attachment
 from memoreei.connectors.mail import accounts as store
 from memoreei.connectors.mail import apple_mail, imap
 from memoreei.connectors.mail.accounts import SOURCE_PREFIX, Account
@@ -84,17 +87,28 @@ def to_memory_item(account: Account, parsed: ParsedMail, info: dict[str, Any],
     )
 
 
-def _read_batch(account_dir: Path, files: list[tuple[str, Path]]) -> list[tuple[str, ParsedMail | None, dict, str]]:
+def _read_batch(account_dir: Path, files: list[tuple[str, Path]],
+                keep_files: bool = False) -> list[tuple[str, ParsedMail | None, dict, str]]:
     """Parse a batch of files (in a thread: it's disk and CPU)."""
     out = []
     for rel, path in files:
         try:
             raw, info = apple_mail.read_emlx(path)
-            parsed = parse(raw)
+            parsed = parse(raw, keep_files)
         except (OSError, ValueError):
             parsed, info = None, {}
         out.append((rel, parsed, info, apple_mail.mailbox_name(str(Path(rel).parent))))
     return out
+
+
+def _attachments_of(item: MemoryItem, parsed: ParsedMail, emlx: Path | None = None) -> list[Attachment]:
+    """A message's attachments, to queue (memoreei.attachments), in its thread."""
+    if not parsed.attachments:
+        return []
+    meta = {k: item.metadata[k] for k in ("account", "subject", "from", "sender_phone", "is_from_me",
+                                          "is_group", "chat_name", "mailbox") if k in item.metadata}
+    return mail_attachments(parsed, item.source, item.source_id or "", item.participants[0],
+                            item.ts, meta, emlx)
 
 
 # The accounts being read right now, by id: how many new messages are stored so far and
@@ -149,8 +163,10 @@ async def sync_account(db: Database, embedder: Any, account: Account,
         # No addresses or subjects in the bar: stderr is the app's log.
         with tqdm(desc="  Mail", unit="msg", file=sys.stderr, disable=None) as bar:
             while chunk := await asyncio.to_thread(_next_new, files, seen, current, BATCH_SIZE):
-                read = await asyncio.to_thread(_read_batch, account_dir, chunk)
+                keep_files = attachments.enabled(SOURCE_PREFIX)
+                read = await asyncio.to_thread(_read_batch, account_dir, chunk, keep_files)
                 items: list[MemoryItem] = []
+                to_queue: list[Attachment] = []
                 seen_now: list[tuple[str, str]] = []
                 for rel, parsed, info, mailbox in read:
                     if parsed is None:
@@ -158,20 +174,27 @@ async def sync_account(db: Database, embedder: Any, account: Account,
                         continue
                     seen_now.append((rel, parsed.message_id))
                     present.add(parsed.message_id)
+                    item = to_memory_item(account, parsed, info, mailbox)
                     if parsed.message_id in known:
                         counts["duplicates"] += 1
+                        if keep_files:  # stored before attachments were on: theirs now
+                            to_queue += _attachments_of(item, parsed, account_dir / rel)
                         continue
                     if parsed.bulk and not account.index_bulk:
                         counts["skipped_bulk"] += 1
                         continue
                     known.add(parsed.message_id)
-                    items.append(to_memory_item(account, parsed, info, mailbox))
+                    if keep_files:
+                        to_queue += _attachments_of(item, parsed, account_dir / rel)
+                    items.append(item)
                 if items:
                     embeddings = await embedder.embed([i.content for i in items])
                     for item, emb in zip(items, embeddings):
                         item.embedding = emb
                     await db.bulk_insert(items)
                     counts["synced"] += len(items)
+                if to_queue:
+                    await attachments_store.queue(db, to_queue)
                 # After each batch, so a stop resumes here rather than from the start.
                 await store.mark_seen(db, account.id, seen_now)
                 progress["stored"] = counts["synced"]
@@ -199,11 +222,12 @@ def _imap_password(account: Account) -> str:
     return password
 
 
-def _parse_fetched(fetched: list[imap.Fetched]) -> list[tuple[imap.Fetched, ParsedMail | None]]:
+def _parse_fetched(fetched: list[imap.Fetched],
+                   keep_files: bool = False) -> list[tuple[imap.Fetched, ParsedMail | None]]:
     out = []
     for f in fetched:
         try:
-            out.append((f, parse(f.raw)))
+            out.append((f, parse(f.raw, keep_files)))
         except (ValueError, LookupError):
             out.append((f, None))
     return out
@@ -229,8 +253,10 @@ async def _sync_imap(db: Database, embedder: Any, account: Account) -> dict[str,
         for start in range(0, len(new), imap.FETCH_BATCH):
             batch = new[start:start + imap.FETCH_BATCH]
             fetched = await asyncio.to_thread(session.fetch, batch)
-            parsed_all = await asyncio.to_thread(_parse_fetched, fetched)
+            keep_files = attachments.enabled(SOURCE_PREFIX)
+            parsed_all = await asyncio.to_thread(_parse_fetched, fetched, keep_files)
             items: list[MemoryItem] = []
+            to_queue: list[Attachment] = []
             seen_now: list[tuple[str, str]] = []
             for f, parsed in parsed_all:
                 key = f"{validity}/{f.uid}"
@@ -241,15 +267,19 @@ async def _sync_imap(db: Database, embedder: Any, account: Account) -> dict[str,
                 if "\\Draft" in f.labels and not account.include_drafts:
                     continue  # looked at, not kept; read again if drafts are turned on
                 present.add(parsed.message_id)
+                info = {"conversation-id": f.thread, "remote-id": f.uid, "date-received": f.received}
+                item = to_memory_item(account, parsed, info, mailbox_name)
                 if parsed.message_id in known:
                     counts["duplicates"] += 1
+                    if keep_files:  # stored before attachments were on: theirs now
+                        to_queue += _attachments_of(item, parsed)
                     continue
                 if parsed.bulk and not account.index_bulk:
                     counts["skipped_bulk"] += 1
                     continue
                 known.add(parsed.message_id)
-                info = {"conversation-id": f.thread, "remote-id": f.uid, "date-received": f.received}
-                item = to_memory_item(account, parsed, info, mailbox_name)
+                if keep_files:
+                    to_queue += _attachments_of(item, parsed)
                 if f.labels:
                     item.metadata["labels"] = [lb for lb in f.labels if lb not in ("\\Draft",)]
                 items.append(item)
@@ -259,6 +289,8 @@ async def _sync_imap(db: Database, embedder: Any, account: Account) -> dict[str,
                     item.embedding = emb
                 await db.bulk_insert(items)
                 counts["synced"] += len(items)
+            if to_queue:
+                await attachments_store.queue(db, to_queue)
             await store.mark_seen(db, account.id, seen_now)
             progress["stored"] = counts["synced"]
             progress["looked"] += len(batch)

@@ -387,6 +387,49 @@ CREATE TABLE IF NOT EXISTS contacts (
     source TEXT NOT NULL DEFAULT 'manual',
     updated_at INTEGER NOT NULL
 );
+
+-- Attachments (memoreei.attachments): one row each, from queued to read. id is the message's
+-- source_id + ':att:' + the app's id for the attachment, and the memories made from its
+-- words have source_ids that start with it.
+CREATE TABLE IF NOT EXISTS attachments (
+    id TEXT PRIMARY KEY,
+    platform TEXT NOT NULL,
+    source TEXT NOT NULL,
+    message_id TEXT NOT NULL,
+    name TEXT,
+    mime TEXT,
+    kind TEXT NOT NULL,
+    size INTEGER,
+    ts INTEGER NOT NULL,
+    sender TEXT,
+    meta TEXT,
+    locator TEXT,
+    state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'done', 'failed', 'skipped')),
+    stored INTEGER NOT NULL DEFAULT 0,
+    chars INTEGER,
+    note TEXT,
+    tries INTEGER NOT NULL DEFAULT 0,
+    added_at INTEGER NOT NULL,
+    done_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_attachments_todo ON attachments(state, ts DESC);
+CREATE INDEX IF NOT EXISTS idx_attachments_platform ON attachments(platform);
+
+-- The kept copies, in 1 MB pieces, so a video is never one value in memory.
+CREATE TABLE IF NOT EXISTS attachment_data (
+    attachment_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    data BLOB NOT NULL,
+    PRIMARY KEY (attachment_id, seq)
+);
+
+-- How far each app's attachments have been looked through, apart from its messages, so
+-- turning attachments on reads the history too.
+CREATE TABLE IF NOT EXISTS attachment_checkpoint (
+    scanner TEXT PRIMARY KEY,
+    position INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
 """
 
 FTS_TRIGGER_INSERT = """
@@ -697,6 +740,18 @@ def _read_vectors(db_path: str, base: _VectorIndex | None) -> _VectorIndex | Non
 def _report_build_failure(task: "asyncio.Task[_VectorIndex]") -> None:
     if not task.cancelled() and task.exception() is not None:
         print(f"[database] Vector index build failed: {task.exception()!r}", file=sys.stderr)
+
+
+# A memory made from an attachment's words: its source_id is its message's, then this.
+ATTACHMENT_MARK = ":att:"
+# A message by the app's own id, and the memories made from its attachments.
+_MESSAGE_OR_ITS_ATTACHMENTS = (
+    "(source_id = source || ':' || ? "
+    "OR substr(source_id, 1, length(source) + length(?) + 6) = source || ':' || ? || ':att:')")
+
+
+def _message_params(message_id: str) -> tuple[str, str, str]:
+    return (message_id, message_id, message_id)
 
 
 def _embedding_to_blob(embedding: list[float]) -> bytes:
@@ -1085,6 +1140,10 @@ class Database:
             row = await cursor.fetchone()
         count = row["cnt"] if row else 0
         await self._db.execute("DELETE FROM memories WHERE source = ?", (source,))
+        await self._db.execute(
+            "DELETE FROM attachment_data WHERE attachment_id IN (SELECT id FROM attachments WHERE source = ?)",
+            (source,))
+        await self._db.execute("DELETE FROM attachments WHERE source = ?", (source,))
         await self._db.commit()
         self._vector_epoch += 1
         if self._vectors is not None:
@@ -1317,7 +1376,7 @@ class Database:
             (f"{source_prefix}:%", self.memoreei_id),
         ) as cursor:
             for source, source_id, is_gone in await cursor.fetchall():
-                if source_id.startswith(source + ":"):
+                if source_id.startswith(source + ":") and ATTACHMENT_MARK not in source_id:
                     found[source_id[len(source) + 1:]] = bool(is_gone)
         return found
 
@@ -1337,10 +1396,11 @@ class Database:
             cursor = await self._db.execute(
                 f"UPDATE memories SET metadata = json_set(json_remove(coalesce(metadata, '{{}}'), '$.deleted'), "
                 f"'$.gone', json_object('how', {how_sql}, 'at', ?)) "
-                f"WHERE source LIKE ? AND source_id = source || ':' || ? AND {self._OWN} "
+                f"WHERE source LIKE ? AND {_MESSAGE_OR_ITS_ATTACHMENTS} AND {self._OWN} "
                 "AND json_extract(metadata, '$.gone.how') IS NULL "
                 "AND coalesce(json_extract(metadata, '$.deleted'), 0) = 0",
-                (*((how,) if how else ()), at, f"{source_prefix}:%", message_id, self.memoreei_id),
+                (*((how,) if how else ()), at, f"{source_prefix}:%", *_message_params(message_id),
+                 self.memoreei_id),
             )
             marked += cursor.rowcount
         await self._db.commit()
@@ -1353,10 +1413,18 @@ class Database:
         deleted = 0
         for message_id in message_ids:
             cursor = await self._db.execute(
-                f"DELETE FROM memories WHERE source LIKE ? AND source_id = source || ':' || ? AND {self._OWN}",
-                (f"{source_prefix}:%", message_id, self.memoreei_id),
+                f"DELETE FROM memories WHERE source LIKE ? AND {_MESSAGE_OR_ITS_ATTACHMENTS} AND {self._OWN}",
+                (f"{source_prefix}:%", *_message_params(message_id), self.memoreei_id),
             )
             deleted += cursor.rowcount
+            # The copies kept of its attachments go with it.
+            await self._db.execute(
+                "DELETE FROM attachment_data WHERE attachment_id IN (SELECT id FROM attachments "
+                "WHERE source LIKE ? AND message_id = source || ':' || ?)",
+                (f"{source_prefix}:%", message_id))
+            await self._db.execute(
+                "DELETE FROM attachments WHERE source LIKE ? AND message_id = source || ':' || ?",
+                (f"{source_prefix}:%", message_id))
         await self._db.commit()
         if deleted:
             self.invalidate_vectors()

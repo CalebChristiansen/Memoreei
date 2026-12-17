@@ -7,11 +7,13 @@ history, group changes, "deleted for everyone", link previews), and since Signal
 attachments are rows in message_attachments. The reader lays the columns over the json
 and adds the attachments, so the rest of this file sees one message.
 
-Only words are kept. Attachments become labels ("[Photo] caption"), never files.
+Only words are kept here. Attachments become labels ("[Photo] caption"); the files
+themselves are read by memoreei.attachments, when that is on for Signal (attachment_rows).
 """
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterator
@@ -278,6 +280,92 @@ class SignalReader:
             if story:
                 att["textAttachment"] = _loads(story)
             found.setdefault(str(row[0]), []).append(att)
+        return found
+
+    # -- attachments (memoreei.attachments) ---------------------------------------------
+
+    _FILE_COLUMNS = ("contentType", "fileName", "size", "path", "localKey", "version", "flags",
+                     "isViewOnce", "pending")
+
+    def attachment_rows(self, after: int, limit: int = 500) -> tuple[list[dict[str, Any]], int]:
+        """The files of messages after rowid *after* (*limit* messages at most), each with
+        its message, chat and sender, and where the file is: what memoreei.attachments
+        queues. Returns them and the last message rowid looked at (*after* when none).
+
+        A file Signal hasn't downloaded yet has no path. For three days the position waits
+        before such a message, so the file is read once it arrives; after that it is
+        given up on (Signal's servers keep a file only so long). A view-once photo is
+        never kept."""
+        placeholders = ",".join("?" * len(CHAT_TYPES))
+        have = self._message_columns()
+        cols = [c for c in ("id", "type", "sent_at", "timestamp", "conversationId", "sourceServiceId",
+                            "source") if c in have]
+        rows = self._conn.execute(
+            f"SELECT rowid, json, {', '.join(cols)} FROM messages WHERE rowid > ? "
+            f"AND type IN ({placeholders}) ORDER BY rowid LIMIT ?",
+            (after, *CHAT_TYPES, limit),
+        ).fetchall()
+        if not rows:
+            return [], after
+        table = self._file_rows([str(r[2 + cols.index("id")]) for r in rows])
+        out: list[dict[str, Any]] = []
+        last = after
+        for row in rows:
+            data = _loads(row[1])
+            for name, value in zip(cols, row[2:]):
+                if value is not None:
+                    data[name] = value
+            files = table.get(str(data.get("id"))) if table is not None else data.get("attachments") or []
+            waiting = any(f.get("pending") or (not f.get("path") and not f.get("isViewOnce")
+                                                and not data.get("isViewOnce")) for f in files or [])
+            sent = int(data.get("sent_at") or data.get("timestamp") or 0) // 1000
+            if waiting and sent > time.time() - 3 * 86400:
+                break  # still downloading, likely: look again from here next time
+            last = int(row[0])
+            chat = self._chats.get(str(data.get("conversationId") or ""))
+            if chat is None or not files:
+                continue
+            from_me = data.get("type") == "outgoing" or _is(data.get("sourceServiceId"), self._me)
+            sender = "me" if from_me else self.name_of(data.get("sourceServiceId"), data.get("source"))
+            for n, f in enumerate(files):
+                if not f.get("path") or f.get("isViewOnce") or data.get("isViewOnce"):
+                    continue
+                out.append({
+                    "id": str(n),
+                    "message_id": str(data.get("id") or ""),
+                    "chat": chat,
+                    "ts": int(data.get("sent_at") or data.get("timestamp") or 0) // 1000,
+                    "sender": sender,
+                    "from_me": from_me,
+                    "sender_phone": None if from_me else self.phone_of(data.get("sourceServiceId"), data.get("source")),
+                    "name": f.get("fileName"),
+                    "mime": f.get("contentType"),
+                    "size": int(f["size"]) if f.get("size") else None,
+                    "label": attachment_label(f),
+                    "path": str(f["path"]),
+                    "local_key": f.get("localKey"),
+                    "version": int(f.get("version") or 0),
+                })
+        return out, last
+
+    def _file_rows(self, message_ids: list[str]) -> dict[str, list[dict[str, Any]]] | None:
+        """Each message's files from message_attachments (Signal 8+), or None before it,
+        when they are in the message's json."""
+        if not self._has_table("message_attachments"):
+            return None
+        have = {r[1] for r in self._conn.execute("PRAGMA table_info(message_attachments)")}
+        wanted = [c for c in self._FILE_COLUMNS if c in have]
+        edit_filter = "AND coalesce(editHistoryIndex, -1) = -1" if "editHistoryIndex" in have else ""
+        order = "orderInMessage" if "orderInMessage" in have else "rowid"
+        found: dict[str, list[dict[str, Any]]] = {}
+        placeholders = ",".join("?" * len(message_ids))
+        for row in self._conn.execute(
+            f"SELECT messageId, {', '.join(wanted)} FROM message_attachments "
+            f"WHERE messageId IN ({placeholders}) AND attachmentType = 'attachment' {edit_filter} "
+            f"ORDER BY messageId, {order}",
+            message_ids,
+        ):
+            found.setdefault(str(row[0]), []).append({k: v for k, v in zip(wanted, row[1:]) if v is not None})
         return found
 
     # -- one message -------------------------------------------------------------

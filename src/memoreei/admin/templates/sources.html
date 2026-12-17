@@ -8,6 +8,7 @@
   </div>
 </div>
 
+<div id="sources-body">
 <div class="grid-2">
   <section class="card list-card">
     <h2>Accounts</h2>
@@ -18,6 +19,13 @@
         <div class="what">
           <span class="name">{{ r.short }}</span>
           {% if r.configured %}<span class="ok">Connected</span>{% else %}<span class="caption">Not set up</span>{% endif %}
+          {% set att = attachment_rows.get(r.key) %}
+          {% if att and r.configured %}
+          <label class="check"><input type="checkbox" name="on" value="1" {% if att.on %}checked{% endif %}
+            hx-post="/admin/attachments/{{ att.platform }}" hx-trigger="change" hx-target="#sources-body"
+            hx-select="#sources-body" hx-swap="outerHTML" hx-sync="#sources-body:queue"> Keep attachments<span class="visually-hidden"> from {{ r.short }}</span></label>
+          {% if att.done or att.waiting %}<span class="caption">{{ att.done }} read{% if att.waiting and att.on %}, {{ att.waiting }} waiting{% endif %} · {{ att.kept }} kept ({{ att.bytes|filesize }})</span>{% endif %}
+          {% endif %}
         </div>
         <a class="button {{ 'quiet' if r.configured }}" href="/admin/sources/{{ r.key }}">{% if r.configured %}Change{% else %}Set up{% endif %}<span class="visually-hidden"> {{ r.short }}</span></a>
       </li>
@@ -61,6 +69,9 @@
       {% endif %}
     </ul>
   </section>
+</div>
+
+{% include "_attachments.html" %}
 </div>
 
 {% include "_peers.html" %}

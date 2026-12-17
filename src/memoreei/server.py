@@ -121,8 +121,20 @@ async def _push_to_peers() -> AsyncIterator[None]:
 
 
 @asynccontextmanager
+async def _read_attachments() -> AsyncIterator[None]:
+    """Attachments are read in the background after each sync (memoreei.attachments); the
+    reading stops with the server."""
+    from memoreei.attachments.worker import worker
+
+    try:
+        yield
+    finally:
+        await worker.stop()
+
+
+@asynccontextmanager
 async def _lifespan(server: FastMCP) -> AsyncIterator[None]:  # type: ignore[type-arg]
-    async with _auto_sync(), _warm_search():
+    async with _auto_sync(), _warm_search(), _read_attachments():
         yield
 
 
@@ -794,7 +806,7 @@ def build_http_app(verify: "Verifier") -> Any:
             from memoreei.admin.account import account_store
 
             await sso.settle(await account_store())
-        async with inner_lifespan(a), _auto_sync(), _warm_search(), _push_to_peers(), \
+        async with inner_lifespan(a), _auto_sync(), _warm_search(), _push_to_peers(), _read_attachments(), \
                 update_checks(enabled=bundle_root() is not None), public_runtime(verify), stay_awake():
             yield
 

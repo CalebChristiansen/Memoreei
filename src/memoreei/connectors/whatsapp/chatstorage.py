@@ -270,3 +270,78 @@ class ChatStorageReader:
             link_title=title if kind == "link" else None,
             expires_in=int(row["timer"]) if row["timer"] else None,
         )
+
+
+# -- Attachments (memoreei.attachments) ------------------------------------------------
+
+# ZMESSAGETYPE of messages whose media is worth keeping: photo, video, voice note or audio,
+# document, GIF. Stickers (15) and contact cards aren't.
+_MEDIA_TYPES = {1: "photo", 2: "video", 3: "audio", 8: "document", 11: "gif"}
+
+_MEDIA_QUERY = """
+    SELECT i.Z_PK AS pk, i.ZMEDIALOCALPATH AS path, i.ZFILESIZE AS size, i.ZTITLE AS title,
+           m.ZSTANZAID AS stanza, m.ZMESSAGEDATE AS date, m.ZISFROMME AS from_me,
+           m.ZMESSAGETYPE AS type, m.ZTEXT AS text, m.ZPUSHNAME AS push_name,
+           s.ZCONTACTJID AS chat_jid, g.ZMEMBERJID AS member_jid, g.ZCONTACTNAME AS member_name,
+           g.ZFIRSTNAME AS member_first
+    FROM ZWAMEDIAITEM i
+    JOIN ZWAMESSAGE m ON m.ZMEDIAITEM = i.Z_PK
+    JOIN ZWACHATSESSION s ON s.Z_PK = m.ZCHATSESSION
+    LEFT JOIN ZWAGROUPMEMBER g ON g.Z_PK = m.ZGROUPMEMBER
+    WHERE i.Z_PK > ? AND m.ZSTANZAID IS NOT NULL AND m.ZMESSAGEDATE IS NOT NULL
+    ORDER BY i.Z_PK
+    LIMIT ?
+"""
+
+
+def _media_file(db_path: Path, relative: str) -> Path:
+    """Where a media item's file is: under Message/ beside the Mac app's database, or
+    beside the database itself (an iPhone backup laid out by hand)."""
+    relative = relative.lstrip("/")
+    for base in (db_path.parent / "Message", db_path.parent):
+        if (base / relative).exists():
+            return base / relative
+    return db_path.parent / "Message" / relative
+
+
+def media_rows(reader: ChatStorageReader, after: int, limit: int = 2000) -> list[dict]:
+    """Media items after *after*, oldest first, with their message, chat and sender:
+    what memoreei.attachments queues. Items with no file on this computer (never
+    downloaded from the phone) and kinds not worth keeping still move the position on."""
+    conn = reader._conn
+    assert conn is not None
+    chats = {chat.jid: chat for chat in reader.chats()}
+    out: list[dict] = []
+    for row in conn.execute(_MEDIA_QUERY, (after, limit)):
+        chat = chats.get(row["chat_jid"])
+        kind = _MEDIA_TYPES.get(int(row["type"] or -1))
+        entry: dict = {"rowid": int(row["pk"]), "skip": chat is None or kind is None or not row["path"]}
+        out.append(entry)
+        if entry["skip"]:
+            continue
+        assert chat is not None
+        if row["from_me"]:
+            sender, sender_jid = "me", None
+        elif chat.is_group:
+            sender_jid = row["member_jid"]
+            sender = reader.name_for(sender_jid, row["member_name"], row["member_first"], row["push_name"])
+        else:
+            sender_jid, sender = chat.jid, chat.name
+        path = _media_file(reader.db_path, str(row["path"]))
+        name = (_clean(row["text"]) if kind == "document" else None) or path.name
+        source = f"whatsapp:{chat.jid}"
+        entry.update({
+            "id": str(row["pk"]),
+            "path": str(path),
+            "name": name,
+            "mime": None,
+            "size": int(row["size"]) if row["size"] else None,
+            "source": source,
+            "message_id": f"{source}:{row['stanza']}",
+            "ts": int(row["date"]) + APPLE_EPOCH_OFFSET,
+            "sender": sender,
+            "meta": {"chat_jid": chat.jid, "chat_name": chat.name, "is_group": chat.is_group,
+                     "is_from_me": bool(row["from_me"]), "sender_jid": sender_jid,
+                     "sender_phone": reader.phone_for(sender_jid)},
+        })
+    return out

@@ -21,6 +21,12 @@ description: |-
   a dashboard at http://localhost:3679/admin/.
 recommends:
   - xdg-utils
+  - tesseract-ocr  # reads the words in photos, when attachments are kept (memoreei.attachments)
+overrides:
+  rpm:
+    recommends:
+      - xdg-utils
+      - tesseract
 
 contents:
   - src: @TREE@

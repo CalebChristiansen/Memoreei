@@ -7,6 +7,19 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Attachments, kept and searchable.** A **Keep attachments** checkbox beside each source
+  on the Sources page (iMessage, WhatsApp, Signal, Email), and one for every source, or
+  `memoreei attachments on <source|all>`. Photos, videos, voice notes and files are kept
+  in the encrypted database (up to `MEMOREEI_ATTACHMENTS_MAX_MB`, 100 MB, a file), and
+  their words become messages in their chat: text in photos and scans by the system's
+  own OCR (Vision on macOS, Windows OCR, Tesseract on Linux), speech in videos and voice
+  notes by Whisper on this computer (`MEMOREEI_TRANSCRIBE_MODEL`, `base`), and the text
+  of PDFs and Office, OpenDocument, Pages and text files. A source's history is read too,
+  newest first, in the background. Signal Desktop's encrypted attachment files are
+  decrypted with their own keys. `memoreei attachments` shows progress; `read`, `retry`
+  and `save` do what they say. Apple Notes' attachments aren't read yet.
+
 ## [0.5.5] - 2026-12-16
 
 Apple Notes, read on the Mac.
