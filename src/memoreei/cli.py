@@ -4,6 +4,7 @@ import asyncio
 import json
 import textwrap
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING, AsyncIterator, Optional
 
 import typer
@@ -2118,3 +2119,145 @@ def config() -> None:
             typer.echo(typer.style(f"  ✓ {c}", fg=typer.colors.GREEN))
     else:
         typer.echo("  (none configured)")
+
+
+# -- Attachments ----------------------------------------------------------------------
+
+attachments_app = typer.Typer(
+    help="Photos, videos and files that came with messages: kept, and their words made searchable",
+    invoke_without_command=True)
+app.add_typer(attachments_app, name="attachments")
+
+
+def _attachment_platform(source: str) -> str | None:
+    from memoreei.attachments import PLATFORMS
+
+    source = source.strip().lower()
+    if source == "all":
+        return None
+    if source in ("mail", "gmail"):
+        source = "email"
+    if source not in PLATFORMS:
+        typer.echo(f"  ✗ {source!r} isn't a source attachments are kept from. One of: "
+                   f"{', '.join(PLATFORMS)}, or all.", err=True)
+        raise typer.Exit(1)
+    return source
+
+
+@attachments_app.callback()
+def attachments_status(ctx: typer.Context) -> None:
+    """Which sources attachments are kept from, and how far reading them has got."""
+    if ctx.invoked_subcommand is not None:
+        return
+    from memoreei.attachments.status import size_words, summary
+
+    async def _run() -> dict:
+        async with _open_db() as db:
+            return await summary(db)
+
+    s = asyncio.run(_run())
+    for row in s["sources"]:
+        mark = typer.style("on ", fg=typer.colors.GREEN) if row["on"] else "off"
+        line = f"  {mark}  {row['name']:<9}"
+        if row["done"] or row["waiting"] or row["kept"]:
+            line += (f"  {row['done']} read, {row['waiting']} waiting, {row['skipped']} with nothing to read; "
+                     f"{row['kept']} kept ({size_words(row['bytes'])})")
+        typer.echo(line)
+    readers = s["readers"]
+    typer.echo(f"\n  Photos:     {readers['photos'] or 'no OCR on this computer (install tesseract)'}")
+    typer.echo(f"  Recordings: {readers['sound'] or 'faster-whisper is not installed'}")
+    typer.echo(f"  Copies are kept up to {s['max']} a file (MEMOREEI_ATTACHMENTS_MAX_MB).")
+    if not any(r["on"] for r in s["sources"]):
+        typer.echo("\n  Turn them on with `memoreei attachments on <source>` or `… on all`.")
+
+
+@attachments_app.command(name="on")
+def attachments_on(source: str = typer.Argument("all", help="imessage, whatsapp, signal, email, or all")) -> None:
+    """Keep a source's attachments, its history too, and read the words in them."""
+    from memoreei.attachments import set_enabled
+
+    platform = _attachment_platform(source)
+
+    async def _run() -> None:
+        async with _open_db() as db:
+            await set_enabled(db, platform, True)
+
+    asyncio.run(_run())
+    typer.echo(f"  ✓ Keeping attachments from {source}. They're read after the next sync, in the "
+               "background (`memoreei attachments read` reads them now).")
+
+
+@attachments_app.command(name="off")
+def attachments_off(source: str = typer.Argument("all", help="imessage, whatsapp, signal, email, or all")) -> None:
+    """Stop keeping a source's attachments. What was kept stays."""
+    from memoreei.attachments import set_enabled
+
+    platform = _attachment_platform(source)
+
+    async def _run() -> None:
+        async with _open_db() as db:
+            await set_enabled(db, platform, False)
+
+    asyncio.run(_run())
+    typer.echo(f"  ✓ No longer keeping attachments from {source}. What was kept stays searchable.")
+
+
+@attachments_app.command(name="read")
+def attachments_read(limit: int = typer.Option(None, "--limit", "-n", help="Stop after this many")) -> None:
+    """Look through the sources for attachments and read them now, here."""
+    from memoreei.attachments import enabled_platforms
+    from memoreei.attachments.sources import scan
+    from memoreei.attachments.worker import run
+
+    if not enabled_platforms():
+        typer.echo("  Attachments are off everywhere. `memoreei attachments on all` turns them on.")
+        return
+
+    async def _run() -> dict:
+        async with _open_tools() as tools:
+            queued = await scan(tools.db)
+            new = sum(v for v in queued.values() if isinstance(v, int))
+            if new:
+                typer.echo(f"  Found {new} new attachment(s). Reading (Ctrl-C stops; it carries on next time)...")
+            return await run(tools.db, tools.embedder, limit=limit)
+
+    counts = asyncio.run(_run())
+    typer.echo(f"  ✓ {counts.get('done', 0)} read, {counts.get('skipped', 0)} with nothing to read, "
+               f"{counts.get('failed', 0)} to try again later.")
+
+
+@attachments_app.command(name="retry")
+def attachments_retry() -> None:
+    """Try every attachment that couldn't be read again: after installing OCR, say."""
+    from memoreei.attachments.store import retry_failed
+
+    async def _run() -> int:
+        async with _open_db() as db:
+            return await retry_failed(db)
+
+    typer.echo(f"  ✓ {asyncio.run(_run())} attachment(s) will be tried again at the next sync.")
+
+
+@attachments_app.command(name="save")
+def attachments_save(
+    attachment_id: str = typer.Argument(..., help="The attachment's id, as search results show it"),
+    path: Path = typer.Argument(..., help="Where to write it: a file, or a folder to put it in"),
+) -> None:
+    """Write a kept attachment back out to a file."""
+    from memoreei.attachments.store import get, read_data
+
+    async def _run() -> tuple:
+        async with _open_db() as db:
+            return await get(db, attachment_id), await read_data(db, attachment_id)
+
+    att, data = asyncio.run(_run())
+    if att is None:
+        typer.echo("  ✗ No attachment with that id.", err=True)
+        raise typer.Exit(1)
+    if data is None:
+        typer.echo(f"  ✗ No copy of it was kept ({att.note or 'bigger than the size limit, or not read yet'}).",
+                   err=True)
+        raise typer.Exit(1)
+    target = path / (Path(att.name or "attachment").name) if path.is_dir() else path
+    target.write_bytes(data)
+    typer.echo(f"  ✓ Wrote {target}")

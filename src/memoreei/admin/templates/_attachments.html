@@ -1,0 +1,21 @@
+{#- Attachments (memoreei.attachments): the all-sources switch, and what's been read. Each source's own
+    checkbox is on its row above. Swapped with the rest of #sources-body after a change. -#}
+<section class="card" id="attachments">
+  <h2>Attachments</h2>
+  <p class="caption sub">Photos, videos, voice notes and files that came with your messages: a copy is kept in Memoreei's
+    encrypted database, and the words in them become searchable, read on this computer. Text in photos and scans, what's
+    said in videos and voice notes, and the text of PDFs and documents. Turning a source on reads its history too, newest first.</p>
+  <label class="check"><input type="checkbox" name="on" value="1" {% if attachments.all %}checked{% endif %}
+    hx-post="/admin/attachments/all" hx-trigger="change" hx-target="#sources-body" hx-select="#sources-body"
+    hx-swap="outerHTML" hx-sync="#sources-body:queue"> Keep attachments from every source</label>
+  <dl class="facts">
+    <dt>So far</dt>
+    <dd>{{ attachments.done }} read{% if attachments.waiting %}, {{ attachments.waiting }} waiting{% endif %} · {{ attachments.kept }} kept, {{ attachments.size }}{% if attachments.reading %} · <span class="ok">reading now</span>{% endif %}</dd>
+    <dt>Photos</dt>
+    <dd>{% if attachments.readers.photos %}{{ attachments.readers.photos }}{% else %}<span class="pill warn">No OCR</span> Photos are kept, but their words can't be read on this computer.{% if not in_app() %} Install Tesseract (<code>apt install tesseract-ocr</code>), then run <code>memoreei attachments retry</code>.{% endif %}{% endif %}</dd>
+    <dt>Videos and voice</dt>
+    <dd>{{ attachments.readers.sound or "Not transcribed: faster-whisper isn't installed here." }}</dd>
+    <dt>Size limit</dt>
+    <dd>Copies are kept of files up to {{ attachments.max }}. Bigger ones are still read, not kept (<code>MEMOREEI_ATTACHMENTS_MAX_MB</code> in the config file).</dd>
+  </dl>
+</section>

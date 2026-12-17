@@ -188,10 +188,13 @@ class SyncManager:
                     except Exception as e:
                         connectors[source] = {"error": str(e)}
                 imports = await resync_imports(tools)
+                attachments = await self._attachments(tools)
                 self._last_sync["_all"] = time.monotonic()
                 total = sum(v for v in connectors.values() if isinstance(v, int))
                 total += sum(i.get("new", 0) for i in imports)
                 result = {"connectors": connectors, "imports": imports, "new_messages": total}
+                if attachments:
+                    result["attachments_queued"] = attachments
                 self.last_run = {"finished_at": time.time(), "result": result}
                 from memoreei.peers.push import pusher
 
@@ -199,6 +202,23 @@ class SyncManager:
                 if not self.again:
                     break
         return result
+
+    @staticmethod
+    async def _attachments(tools: MemoryTools) -> dict[str, Any]:
+        """Queue the attachments of the sources they're on for (memoreei.attachments), and
+        start reading them in the background. Mail queued its own as it was read."""
+        from memoreei.attachments import enabled_platforms
+        from memoreei.attachments.sources import scan
+        from memoreei.attachments.worker import worker
+
+        if not enabled_platforms():
+            return {}
+        queued = await scan(tools.db)
+        try:
+            worker.kick(tools)
+        except RuntimeError:  # no running loop to read in: `memoreei attachments read` does it
+            pass
+        return {k: v for k, v in queued.items() if v}
 
     async def auto_sync_loop(
         self, get_tools: Callable[[], Awaitable[MemoryTools]], get_cfg: Callable[[], Config]

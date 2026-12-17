@@ -47,6 +47,10 @@ class ParsedMail:
     references: list[str]               # Message-IDs, oldest first
     attachments: list[dict[str, Any]] = field(default_factory=list)
     bulk: bool = False
+    # Beside attachments, one each: the bytes (empty when the mail app kept them apart),
+    # and whether it's drawn inside the message (a logo, a signature's picture).
+    attachment_data: list[bytes] = field(default_factory=list, repr=False)
+    attachment_inline: list[bool] = field(default_factory=list, repr=False)
 
     @property
     def thread_root(self) -> str:
@@ -102,10 +106,12 @@ def _payload_text(part: Message) -> str:
         return payload.decode("utf-8", errors="replace")
 
 
-def _body_and_attachments(msg: Message) -> tuple[str, list[dict[str, Any]]]:
+def _body_and_attachments(msg: Message) -> tuple[str, list[dict[str, Any]], list[bytes], list[bool]]:
     plain: list[str] = []
     html: list[str] = []
     attachments: list[dict[str, Any]] = []
+    data: list[bytes] = []
+    inline: list[bool] = []
     for part in msg.walk() if msg.is_multipart() else [msg]:
         if part.is_multipart():
             continue
@@ -116,6 +122,9 @@ def _body_and_attachments(msg: Message) -> tuple[str, list[dict[str, Any]]]:
             payload = part.get_payload(decode=True)
             attachments.append({"name": decode(filename) or "(unnamed)", "type": ctype,
                                 "size": len(payload) if isinstance(payload, bytes) else None})
+            data.append(payload if isinstance(payload, bytes) else b"")
+            inline.append("attachment" not in disposition and bool(part.get("Content-ID"))
+                          and ctype.startswith("image/"))
             continue
         if ctype == "text/plain":
             plain.append(_payload_text(part))
@@ -127,7 +136,7 @@ def _body_and_attachments(msg: Message) -> tuple[str, list[dict[str, Any]]]:
         body = _strip_html("\n".join(html))
     else:
         body = ""
-    return body, attachments
+    return body, attachments, data, inline
 
 
 def _ids(value: str | None) -> list[str]:
@@ -141,8 +150,9 @@ def is_bulk(msg: Message) -> bool:
     return str(msg.get("Precedence", "")).strip().lower() in ("bulk", "list", "junk")
 
 
-def parse(raw: bytes) -> ParsedMail | None:
-    """A message's raw bytes as a ParsedMail, or None if there's nothing to keep."""
+def parse(raw: bytes, keep_files: bool = False) -> ParsedMail | None:
+    """A message's raw bytes as a ParsedMail, or None if there's nothing to keep. With
+    *keep_files*, its attachments' bytes come too (memoreei.attachments)."""
     try:
         msg = email.message_from_bytes(raw, policy=email.policy.compat32)
     except Exception:
@@ -159,7 +169,7 @@ def parse(raw: bytes) -> ParsedMail | None:
             ts = int(parsedate_to_datetime(str(msg.get("Date"))).timestamp())
         except Exception:
             ts = None
-    body, attachments = _body_and_attachments(msg)
+    body, attachments, data, inline = _body_and_attachments(msg)
     body = cut_quoted(body)
     if len(body) > MAX_BODY_CHARS:
         body = body[:MAX_BODY_CHARS] + "… [truncated]"
@@ -175,4 +185,5 @@ def parse(raw: bytes) -> ParsedMail | None:
         message_id=message_id, subject=subject, from_name=from_name.strip().strip('"'),
         from_addr=from_addr.lower(), to=to, cc=cc, addresses=addresses, ts=ts, body=body,
         references=references, attachments=attachments, bulk=is_bulk(msg),
+        attachment_data=data if keep_files else [], attachment_inline=inline,
     )

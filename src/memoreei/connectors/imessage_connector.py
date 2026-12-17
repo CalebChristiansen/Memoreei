@@ -309,3 +309,54 @@ async def sync_imessage(
                 "db_path": db_path}
     except Exception as exc:
         return {"error": str(exc), "synced": 0, "db_path": db_path}
+
+
+# -- Attachments (memoreei.attachments) ------------------------------------------------
+
+_ATTACHMENTS_QUERY = """
+    SELECT a.rowid AS rowid, a.guid AS att_guid, a.filename, a.mime_type, a.transfer_name,
+           a.total_bytes, {hidden} AS hidden,
+           m.guid AS msg_guid, m.date, m.is_from_me, h.id AS sender_handle,
+           c.chat_identifier, COALESCE(c.display_name, c.room_name, c.chat_identifier) AS chat_name
+    FROM attachment a
+    JOIN message_attachment_join maj ON maj.attachment_id = a.rowid
+    JOIN message m ON m.rowid = maj.message_id
+    JOIN chat_message_join cmj ON cmj.message_id = m.rowid
+    JOIN chat c ON c.rowid = cmj.chat_id
+    LEFT JOIN handle h ON h.rowid = m.handle_id
+    WHERE a.rowid > ?
+    ORDER BY a.rowid
+    LIMIT ?
+"""
+
+
+def attachment_rows(conn: sqlite3.Connection, after: int, limit: int = 2000) -> list[dict[str, Any]]:
+    """Attachments in chat.db after rowid *after*, oldest first, each with its message and
+    chat: what memoreei.attachments queues. A link's preview (a .pluginPayloadAttachment)
+    and what Messages hides are left out; the rowid still moves past them."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(attachment)")}
+    hidden = "a.hide_attachment" if "hide_attachment" in cols else "0"
+    rows = conn.execute(_ATTACHMENTS_QUERY.format(hidden=hidden), (after, limit)).fetchall()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        name = row["transfer_name"] or (Path(row["filename"]).name if row["filename"] else None)
+        skip = bool(row["hidden"]) or str(name or "").endswith(".pluginPayloadAttachment") \
+            or not row["filename"]
+        is_from_me = bool(row["is_from_me"])
+        source = f"{SOURCE_PREFIX}:{row['chat_identifier']}"
+        out.append({
+            "rowid": int(row["rowid"]),
+            "skip": skip,
+            "id": str(row["att_guid"] or row["rowid"]),
+            "path": str(Path(row["filename"]).expanduser()) if row["filename"] else None,
+            "name": name,
+            "mime": row["mime_type"],
+            "size": int(row["total_bytes"]) if row["total_bytes"] else None,
+            "source": source,
+            "message_id": f"{source}:{row['msg_guid']}",
+            "ts": _apple_date_to_unix(int(row["date"] or 0)),
+            "sender": "me" if is_from_me else (row["sender_handle"] or "unknown"),
+            "meta": {"chat_identifier": row["chat_identifier"], "chat_name": row["chat_name"],
+                     "is_from_me": is_from_me},
+        })
+    return out

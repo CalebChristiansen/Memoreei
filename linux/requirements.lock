@@ -6,12 +6,15 @@ annotated-doc==0.0.5
 annotated-types==0.8.0
 anyio==4.15.1
 attrs==26.1.0
+av==19.1.0
 certifi==2026.7.22
 cffi==2.1.1
 charset-normalizer==3.5.1
 click==8.5.0
 cryptography==50.0.1
+ctranslate2==4.9.3
 fastembed==0.8.1
+faster-whisper==1.2.1
 filelock==4.0.4
 flatbuffers==25.12.19
 frozenlist==1.8.0
@@ -52,6 +55,7 @@ pydantic-core==2.46.5
 pydantic-settings==2.15.0
 pygments==2.21.0
 pyjwt==2.15.0
+pypdf==7.4.0
 python-dotenv==1.2.3
 python-multipart==0.0.32
 python-ulid==4.0.1

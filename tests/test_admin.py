@@ -320,6 +320,34 @@ def test_sources_lists_only_enabled_connectors(server):
     assert "Discord" not in text and "Gmail" not in text
 
 
+def test_attachments_checkboxes(server, monkeypatch):
+    """Each connected source has a Keep attachments checkbox, and one switches them all."""
+    from memoreei.attachments import enabled, enabled_platforms
+
+    started: list[bool] = []
+
+    async def no_sync(again: bool = False) -> None:
+        started.append(again)
+
+    monkeypatch.setattr("memoreei.admin.app._start_sync", no_sync)
+    client = signed_in(server)
+    page = client.get("/admin/sources").text
+    assert "Keep attachments from every source" in page
+    assert 'hx-post="/admin/attachments/imessage"' not in page  # iMessage isn't connected
+    client.post("/admin/sources/imessage", data={"IMESSAGE_DB_PATH": "~/Library/Messages/chat.db"},
+                headers=ORIGIN)
+    page = client.get("/admin/sources").text
+    assert 'hx-post="/admin/attachments/imessage"' in page
+    r = client.post("/admin/attachments/imessage", data={"on": "1"}, headers=ORIGIN)
+    assert r.status_code == 200 and 'id="sources-body"' in r.text
+    assert enabled_platforms() == ["imessage"] and started[-1] is True
+    client.post("/admin/attachments/all", data={"on": "1"}, headers=ORIGIN)
+    assert enabled("signal") and enabled("email")
+    client.post("/admin/attachments/all", data={}, headers=ORIGIN)
+    assert enabled_platforms() == []
+    assert client.post("/admin/attachments/discord", data={"on": "1"}, headers=ORIGIN).status_code == 404
+
+
 def test_connector_not_enabled_is_unreachable(server):
     client = signed_in(server)
     assert client.get("/admin/sources/discord").status_code == 404

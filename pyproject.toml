@@ -38,6 +38,17 @@ dependencies = [
     "sqlcipher3>=0.6.2",  # Signal Desktop's database; wheels bundle SQLCipher itself
     "secretstorage>=3.3; sys_platform == 'linux'",  # Signal's key, from GNOME Keyring; jeepney for KWallet
     "segno>=1.5",  # the QR code an authenticator app scans to set up the dashboard's 2FA; pure Python
+    # Attachments (memoreei.attachments): the words in PDFs, photos and recordings.
+    "pypdf>=4.0",  # PDFs; pure Python
+    "faster-whisper>=1.0",  # speech, on the CPU; brings PyAV (with its own FFmpeg) and CTranslate2
+    "pyobjc-framework-Vision>=10.0; sys_platform == 'darwin'",  # the Mac's own OCR
+    "winrt-runtime>=2.0; sys_platform == 'win32'",  # Windows' own OCR, and what it needs
+    "winrt-Windows.Media.Ocr>=2.0; sys_platform == 'win32'",
+    "winrt-Windows.Graphics.Imaging>=2.0; sys_platform == 'win32'",
+    "winrt-Windows.Storage.Streams>=2.0; sys_platform == 'win32'",
+    "winrt-Windows.Foundation>=2.0; sys_platform == 'win32'",
+    "winrt-Windows.Foundation.Collections>=2.0; sys_platform == 'win32'",
+    "winrt-Windows.Globalization>=2.0; sys_platform == 'win32'",
 ]
 
 [project.urls]

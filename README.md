@@ -543,6 +543,31 @@ deleted in memoreei is deleted from every memoreei it went to. Either side can e
 *Stop* on the sending side, or *Remove* here, which also deletes what it sent (or
 `memoreei sources end <id> [--keep]`). Search results say which memoreei a copy came through.
 
+### Attachments
+
+Photos, videos, voice notes and files that come with messages can be kept too, and the
+words in them made searchable: tick **Keep attachments** beside a source on the
+**Sources** page (or the box for every source), or `memoreei attachments on imessage`
+(`whatsapp`, `signal`, `email`, `all`). For each one:
+
+- **a copy is kept** inside `memoreei.db`, encrypted like everything else, so it outlives
+  the app deleting it or iCloud offloading it (`memoreei attachments save <id> <path>`
+  writes it back out). Files over `MEMOREEI_ATTACHMENTS_MAX_MB` (100) are read but not kept.
+- **its words are found**, on this computer: the text of PDFs, Word, PowerPoint, Excel,
+  OpenDocument, Pages and text files; the text in photos and scanned pages, by the
+  system's own OCR (Apple's Vision on a Mac, Windows' OCR, Tesseract on Linux); and what
+  is said in videos, voice notes and audio, by Whisper (`MEMOREEI_TRANSCRIBE_MODEL`:
+  `base` by default, downloaded once, about 145 MB; `tiny`, `small`, `medium`, or `off`).
+- **they join the chat** as messages from whoever sent them, like
+  `Hans: [Photo: IMG_2041.HEIC]` followed by the words in it, so a search finds them and
+  `get_context` shows what was said around them. A message the app deletes takes its
+  attachments with it, the same way the message itself is marked or mirrored.
+
+Turning a source on reads its history too, newest first, in the background after each
+sync; a big Messages history takes a while (`memoreei attachments` shows how far it has
+got, `memoreei attachments read` reads in the foreground). Turning it off stops reading;
+what was kept stays. Apple Notes' attachments aren't read yet.
+
 **Live** sources sync incrementally, fetching only what's new. **Imports** are
 remembered: `memoreei sync` re-reads a file when it changes.
 
@@ -671,6 +696,10 @@ the current directory, which wins over `config.env` and the database.
 | `MEMOREEI_TLS_CERT`, `MEMOREEI_TLS_KEY` | — | serve HTTPS directly |
 | `MEMOREEI_ME` | your account's full name | names, numbers or addresses that mean you, comma-separated |
 | `MEMOREEI_MIRROR_DELETIONS` | — | apps whose deletions memoreei follows rather than keeping and marking: `signal`, `imessage`, `whatsapp`, `matrix`, comma-separated, or `all` ([why](#sources)) |
+| `MEMOREEI_ATTACHMENTS` | — | sources whose [attachments](#attachments) are kept and read: `imessage`, `whatsapp`, `signal`, `email`, comma-separated, or `all` |
+| `MEMOREEI_ATTACHMENTS_MAX_MB` | `100` | the biggest file a copy is kept of; bigger ones are still read |
+| `MEMOREEI_TRANSCRIBE_MODEL` | `base` | Whisper model for videos and voice notes: `tiny`, `base`, `small`, `medium`, or `off` |
+| `MEMOREEI_TESSERACT` | `tesseract` on `PATH` | the OCR command on Linux |
 | `MEMOREEI_SSO_ISSUER`, `MEMOREEI_SSO_CLIENT_ID`, `MEMOREEI_SSO_CLIENT_SECRET`, `MEMOREEI_SSO_ALLOW`, `MEMOREEI_SSO_NAME` | — | the dashboard's [sign-in by SSO](#sign-in-by-sso), in place of a password; the secret is kept in the database |
 
 Connector settings:
@@ -709,6 +738,8 @@ database, hashed.
 - A database from an earlier memoreei is encrypted on its first start (about 7 seconds
   for 150,000 messages). The old file's blocks are freed, not overwritten.
 - The default search model runs offline. No telemetry, no analytics, no cloud.
+  Attachments are read on this computer too: the OCR is the system's own, and the
+  speech model is downloaded once from Hugging Face, the first time it's needed.
 - Network traffic happens only when you ask for it: live connectors call their own
   services, and `EMBEDDING_PROVIDER=openai` sends message text to OpenAI.
 - The network server is off until you start it, never runs without a key, and stores

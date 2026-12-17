@@ -30,6 +30,7 @@ from markupsafe import Markup, escape
 from memoreei import __version__
 from memoreei.admin import auth, sso
 from memoreei.admin.account import account_store
+from memoreei.attachments.status import size_words
 from memoreei.catalog import (
     CONNECTORS,
     DASHBOARD_CONNECTORS,
@@ -274,6 +275,7 @@ templates.env.filters["date"] = lambda ts: (
 templates.env.globals["static"] = _static
 templates.env.filters["tilde"] = _tilde
 templates.env.filters["linkify"] = _linkify
+templates.env.filters["filesize"] = lambda n: size_words(int(n or 0))
 templates.env.filters["kind_name"] = kind_name
 templates.env.filters["connector_key"] = lambda name: _connector_key(name)
 # Memoreei.app sets MEMOREEI_APP; the dashboard then points at its menu, not the CLI.
@@ -716,14 +718,34 @@ async def key_revoke(request: Request) -> Response:
 
 
 async def sources_page(request: Request) -> Response:
-    from memoreei.admin.mail import email_row
+    from memoreei.admin.mail import _db, email_row
     from memoreei.admin.peers import peers_context
+    from memoreei.attachments.status import summary
 
     accounts = _accounts()
     if (email := await email_row()) is not None:
         accounts.append(email)  # its accounts live in the database, not config.env
+    attachments = await summary(await _db())
+    # Each Accounts row's checkbox, by the row's key (the same as the source prefix).
+    rows = {r["platform"]: r for r in attachments["sources"]}
     return _page(request, "sources.html", nav="sources", accounts=accounts, uploads=_uploads(),
-                 **await peers_context())
+                 attachments=attachments, attachment_rows=rows, **await peers_context())
+
+
+async def attachments_toggle(request: Request) -> Response:
+    """A Keep attachments checkbox: one source's (/attachments/<source>) or all of them
+    (/attachments/all). Reading starts with a sync now, rather than at the next round."""
+    from memoreei.admin.mail import _db
+    from memoreei.attachments import PLATFORMS, set_enabled
+
+    which = request.path_params["which"]
+    if which != "all" and which not in PLATFORMS:
+        return _plain(404, "Not a source attachments are kept from.")
+    on = bool((await request.form()).get("on"))
+    await set_enabled(await _db(), None if which == "all" else which, on)
+    if on:
+        await _start_sync(again=True)
+    return await sources_page(request)
 
 
 def _enabled_connector(request: Request) -> dict[str, Any] | None:
@@ -875,6 +897,7 @@ def build_admin_app(public_origin: str | None = None) -> Any:
         Route("/sources/{key}", source_form),
         Route("/sources/{key}", source_save, methods=["POST"]),
         Route("/sources/{key}/remove", source_remove, methods=["POST"]),
+        Route("/attachments/{which}", attachments_toggle, methods=["POST"]),
         Route("/upload/{kind}", upload, methods=["POST"]),
         Route("/service/autostart", service_autostart, methods=["POST"]),
         Route("/service/linger", service_linger, methods=["POST"]),
