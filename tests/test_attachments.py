@@ -205,6 +205,76 @@ def test_a_silent_video_has_no_words(tmp_path):
     assert speech.transcribe(None, path) == ""
 
 
+def _tone(path: Path, seconds: float = 1.0, rate: int = 44100) -> Path:
+    """A real AAC recording (.m4a, stereo, 44.1 kHz) of a 440 Hz tone, made with PyAV."""
+    import av
+    import numpy as np
+
+    with av.open(str(path), "w") as out:
+        stream = out.add_stream("aac", rate=rate)
+        stream.codec_context.layout = "stereo"
+        n = int(seconds * rate)
+        wave = (0.5 * np.sin(2 * np.pi * 440 * np.arange(n) / rate)).astype(np.float32)
+        for start in range(0, n, 1024):
+            chunk = wave[start:start + 1024]
+            frame = av.AudioFrame.from_ndarray(np.stack([chunk, chunk]).reshape(1, -1), format="flt",
+                                               layout="stereo")
+            frame.sample_rate = rate
+            for packet in stream.encode(frame):
+                out.mux(packet)
+        for packet in stream.encode():
+            out.mux(packet)
+    return path
+
+
+@pytest.mark.skipif(not speech.installed(), reason="faster-whisper isn't installed")
+def test_recordings_reach_whisper_as_16khz_mono(tmp_path, monkeypatch):
+    """A real file through PyAV as installed (faster-whisper's own decoder broke on PyAV
+    15+), to the model as the array Whisper wants. Only the model is stood in for."""
+    import numpy as np
+
+    path = _tone(tmp_path / "voice.m4a")
+    heard: list = []
+
+    class Model:
+        def transcribe(self, audio, **kw):
+            heard.append(audio)
+            return iter([type("S", (), {"start": 65.0, "text": " meet me at the bank "})()]), None
+
+    monkeypatch.setattr(speech, "_model", lambda name: Model())
+    assert speech.transcribe(None, path) == "[1:05] meet me at the bank"
+    assert speech.transcribe(path.read_bytes(), None) == "[1:05] meet me at the bank"
+    audio = heard[0]
+    assert isinstance(audio, np.ndarray) and audio.dtype == np.float32 and audio.ndim == 1
+    assert abs(len(audio) - speech.SAMPLE_RATE) < 2048  # one second, give or take a frame
+    assert 0.3 < float(np.abs(audio).max()) <= 1.0
+
+
+@pytest.mark.skipif(not speech.installed(), reason="faster-whisper isn't installed")
+async def test_a_model_failure_is_tried_again(tools, isolated_home, tmp_path, monkeypatch):
+    _turn_on(isolated_home)
+    path = _tone(tmp_path / "voice.m4a")
+
+    def broken(name):
+        raise RuntimeError("model exploded")
+
+    monkeypatch.setattr(speech, "_model", broken)
+    await store.queue(tools.db, [_att(name="voice.m4a", locator={"path": str(path)})])
+    assert await worker.run(tools.db, tools.embedder) == {"failed": 1}
+    assert "model exploded" in (await store.get(tools.db, _att().id)).note
+
+
+async def test_garbage_is_skipped_and_retry_revisits_recordings(tools, isolated_home, monkeypatch):
+    if not speech.installed():
+        pytest.skip("faster-whisper isn't installed")
+    _turn_on(isolated_home)
+    await store.queue(tools.db, [_att(name="voice.m4a", data=b"not a recording at all")])
+    assert await worker.run(tools.db, tools.embedder) == {"skipped": 1}
+    assert (await store.get(tools.db, _att().id)).note.startswith("the recording couldn't be opened")
+    assert await store.retry_failed(tools.db) == 1
+    assert (await store.get(tools.db, _att().id)).state == "pending"
+
+
 # -- The worker ---------------------------------------------------------------------------
 
 @pytest.fixture

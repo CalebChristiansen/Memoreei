@@ -195,9 +195,13 @@ async def finish(db: Database, attachment_id: str, state: str, note: str | None 
 
 async def retry_failed(db: Database) -> int:
     """Give every failed attachment its tries back: after the OCR or speech model it lacked
-    has arrived, say."""
+    has arrived, say. Recordings skipped as untranscribable are tried again too (an early
+    build skipped every one, for a PyAV incompatibility since fixed)."""
     conn = _conn(db)
-    cursor = await conn.execute("UPDATE attachments SET tries = 0, state = 'pending' WHERE state = 'failed'")
+    cursor = await conn.execute(
+        "UPDATE attachments SET tries = 0, state = 'pending' WHERE state = 'failed' "
+        "OR (state = 'skipped' AND kind IN ('audio', 'video') "
+        "AND note LIKE 'the recording couldn''t be %')")
     await conn.commit()
     return cursor.rowcount
 
